@@ -47,6 +47,7 @@ test('save only the changed advanced settings', async ({ page }) => {
   await modal.save()
 
   // assert
+  await expect(page).toHaveURL('/settings')
   expect(updates).toEqual([
     {
       max_connec: 600,
@@ -56,7 +57,6 @@ test('save only the changed advanced settings', async ({ page }) => {
       autorun_program: 'curl -X POST "https://hooks.example.com/qbit"',
     },
   ])
-  await expect(page).toHaveURL('/settings')
 })
 
 test('save a custom autorun command', async ({ page }) => {
@@ -75,8 +75,8 @@ test('save a custom autorun command', async ({ page }) => {
   await modal.save()
 
   // assert
-  expect(updates).toEqual([{ autorun_enabled: true, autorun_program: 'notify-send %n' }])
   await expect(page).toHaveURL('/settings')
+  expect(updates).toEqual([{ autorun_enabled: true, autorun_program: 'notify-send %n' }])
 })
 
 test('save from a direct link returns to settings', async ({ page }) => {
@@ -92,8 +92,8 @@ test('save from a direct link returns to settings', async ({ page }) => {
   await modal.save()
 
   // assert
-  expect(updates).toEqual([{ max_uploads: 20 }])
   await expect(page).toHaveURL('/settings')
+  expect(updates).toEqual([{ max_uploads: 20 }])
 })
 
 test('parses an existing webhook into the Webhook tab', async ({ page }) => {

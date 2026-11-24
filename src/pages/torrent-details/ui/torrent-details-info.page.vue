@@ -124,10 +124,10 @@ const confirmDelete = async () => {
 
     <template #bottom>
       <div class="bottom flex flex-wrap gap-4 px-4 md:px-8 py-2">
-        <button v-if="isPaused(torrent)" @click="resume">
+        <button v-if="isPaused(torrent)" aria-label="Resume torrent" @click="resume">
           <Icon :icon="icons.play" />
         </button>
-        <button v-else @click="pause">
+        <button v-else aria-label="Pause torrent" @click="pause">
           <Icon :icon="icons.pause" />
         </button>
 

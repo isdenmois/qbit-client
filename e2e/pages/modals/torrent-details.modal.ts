@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test'
 
 export class TorrentDetailsModal {
+  readonly pauseButton = this.page.locator('.modal .bottom button[aria-label="Pause torrent"]')
+  readonly resumeButton = this.page.locator('.modal .bottom button[aria-label="Resume torrent"]')
+
   constructor(private readonly page: Page) {}
 
   async expectOpen(name: string) {
@@ -12,11 +15,19 @@ export class TorrentDetailsModal {
   }
 
   async pause() {
-    await this.page.locator('.modal .bottom button').first().click()
+    await this.pauseButton.click()
   }
 
   async resume() {
-    await this.page.locator('.modal .bottom button').first().click()
+    await this.resumeButton.click()
+  }
+
+  async expectPaused() {
+    await expect(this.resumeButton).toBeVisible()
+  }
+
+  async expectResumed() {
+    await expect(this.pauseButton).toBeVisible()
   }
 
   async delete() {

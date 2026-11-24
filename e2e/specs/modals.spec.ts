@@ -65,10 +65,10 @@ test('add torrent: select priorities before creation', async ({ page }) => {
 
   await modal.submit()
 
-  // assert: metadata was parsed first, the add request carries the picked priorities
+  // assert: the add request carries the picked priorities
+  await expect(page).toHaveURL('/')
   expect(parse.requests).toBe(1)
   expect(add[0].filePriorities).toBe('0,1')
-  await expect(page).toHaveURL('/')
 })
 
 test('add torrent: back from priorities adds without filePriorities', async ({ page }) => {
@@ -92,8 +92,8 @@ test('add torrent: back from priorities adds without filePriorities', async ({ p
   await modal.submit()
 
   // assert: the add request has no priorities after clearing them
-  expect(add[0].filePriorities).toBeUndefined()
   await expect(page).toHaveURL('/')
+  expect(add[0].filePriorities).toBeUndefined()
 })
 
 test('limits: change download/upload limits', async ({ page }) => {
@@ -107,9 +107,13 @@ test('limits: change download/upload limits', async ({ page }) => {
 
   // act
   await modal.setDownloadLimit('5 MB')
+  await modal.expectDownloadLimitSelected('5 MB')
   await modal.setUploadLimit('3 MB')
+  await modal.expectUploadLimitSelected('3 MB')
   await modal.setMaxActiveDownloads('3')
+  await modal.expectMaxActiveDownloadsSelected('3')
   await modal.setMaxRatio('5')
+  await modal.expectMaxRatioSelected('5')
 
   // assert
   expect(limits.download).toContain(5 * 1024 * 1024)
@@ -132,12 +136,14 @@ test('torrent details: pause/resume/delete', async ({ page }) => {
 
   await test.step('Pause torrent', async () => {
     await modal.pause()
+    await modal.expectPaused()
 
     expect(actions.stop).toHaveLength(1)
   })
 
   await test.step('Resume torrent', async () => {
     await modal.resume()
+    await modal.expectResumed()
 
     expect(actions.start).toHaveLength(1)
   })
@@ -149,6 +155,7 @@ test('torrent details: pause/resume/delete', async ({ page }) => {
 
     await modal.confirmDelete()
 
+    await expect(page).toHaveURL('/')
     expect(actions.delete).toHaveLength(1)
   })
 })
@@ -231,6 +238,9 @@ test('torrent content: select folder, expand its files for priority', async ({ p
   // act: send a priority
   await modal.setPriority(7)
 
+  // assert: the selection is cleared once the request completed
+  await expect(page.locator('.modal .bottom button')).toHaveCount(0)
+
   // assert: one filePrio request with all descendant indexes expanded
   expect(actions.filePrio).toHaveLength(1)
   const request = actions.filePrio[0]
@@ -242,9 +252,6 @@ test('torrent content: select folder, expand its files for priority', async ({ p
       .sort((a, b) => a - b),
   ).toEqual([0, 1])
   expect(request.priority).toBe('7')
-
-  // assert: selection cleared
-  await expect(page.locator('.modal .bottom button')).toHaveCount(0)
 })
 
 test('torrent content: enabling a skipped file resumes a paused torrent', async ({ page }) => {

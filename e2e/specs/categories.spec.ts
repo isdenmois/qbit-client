@@ -55,8 +55,8 @@ test('add category', async ({ page }) => {
   await modal.submitForm()
 
   // assert
-  await expect(actions.createCategory).toEqual([{ category: 'movies', savePath: '/downloads/movies' }])
   await modal.expectCategoryVisible('movies', '/downloads/movies')
+  await expect(actions.createCategory).toEqual([{ category: 'movies', savePath: '/downloads/movies' }])
 })
 
 test('edit category save path', async ({ page }) => {
@@ -85,8 +85,8 @@ test('edit category save path', async ({ page }) => {
   await modal.submitForm()
 
   // assert
-  await expect(actions.editCategory).toEqual([{ category: 'Anime', savePath: '/new/anime/path' }])
   await modal.expectCategoryVisible('Anime', '/new/anime/path')
+  await expect(actions.editCategory).toEqual([{ category: 'Anime', savePath: '/new/anime/path' }])
 })
 
 test('remove category', async ({ page }) => {
@@ -114,6 +114,6 @@ test('remove category', async ({ page }) => {
   await modal.confirmDelete()
 
   // assert
-  await expect(actions.removeCategories).toEqual([{ categories: 'Games' }])
   await modal.expectCategoryHidden('Games')
+  await expect(actions.removeCategories).toEqual([{ categories: 'Games' }])
 })

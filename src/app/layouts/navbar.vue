@@ -30,7 +30,7 @@ import { Icon, icons } from '@/shared/ui'
   </nav>
 </template>
 
-<style>
+<style scoped>
 nav {
   padding: 0.5rem;
   display: flex;
