@@ -9,4 +9,5 @@ export const routes = {
   torrentContent: (id: string) => `/torrent/${id}/content`,
   torrentCategory: (id: string) => `/torrent/${id}/category`,
   torrentRename: (id: string) => `/torrent/${id}/rename`,
+  torrentSubtitles: (id: string) => `/torrent/${id}/subtitles`,
 }

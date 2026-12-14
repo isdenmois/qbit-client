@@ -1,4 +1,5 @@
 export * from './compare'
+export * from './error'
 export * from './focus-on-mount'
 export * from './is-eta-visible'
 export * from './omit'

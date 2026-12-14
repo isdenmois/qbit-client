@@ -16,6 +16,7 @@ const id = route.params.id as string
         <ModalButton :to="`/torrent/${id}/content`" title="Content" :icon="icons.list" />
         <ModalButton :to="`/torrent/${id}/category`" title="Category" :icon="icons.folder" />
         <ModalButton :to="`/torrent/${id}/rename`" title="Rename" :icon="icons.edit" />
+        <ModalButton :to="`/torrent/${id}/subtitles`" title="Subtitles" :icon="icons.documentCheck" />
       </ModalPanel>
     </template>
   </Modal>

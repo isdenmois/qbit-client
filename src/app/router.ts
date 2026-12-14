@@ -38,6 +38,10 @@ export const router = createRouter({
               path: 'rename',
               component: () => import('@/pages/torrent-rename'),
             },
+            {
+              path: 'subtitles',
+              component: () => import('@/pages/torrent-subtitles'),
+            },
           ],
         },
       ],

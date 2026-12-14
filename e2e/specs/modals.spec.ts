@@ -17,6 +17,7 @@ import { TorrentCategoryModal } from '../pages/modals/torrent-category.modal'
 import { TorrentContentModal } from '../pages/modals/torrent-content.modal'
 import { TorrentDetailsModal } from '../pages/modals/torrent-details.modal'
 import { TorrentRenameModal } from '../pages/modals/torrent-rename.modal'
+import { TorrentSubtitlesModal } from '../pages/modals/torrent-subtitles.modal'
 import { routes } from '../utils/routes'
 import { takeModalScreenshot, takeScreenshot } from '../utils/take-screenshot'
 
@@ -388,6 +389,66 @@ test('torrent rename: reports partial failures and keeps going', async ({ page }
   await expect(page.locator('.summary')).toContainText('Failed to rename Old/Season 2/01.mkv')
   await modal.expectSummary('Renamed 1 file.')
   await modal.expectSummary('Torrent renamed to "The Show Season 2".')
+})
+
+test('torrent subtitles: move misplaced subtitles, number duplicates, and set collisions aside', async ({ page }) => {
+  const modal = new TorrentSubtitlesModal(page)
+  const actions = await mockTorrentActions(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const seed = maindataSeed()
+  seed.torrents[hash] = { ...seed.torrents[hash], name: 'Anime Show', state: 'uploading' }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [
+    { index: 0, name: 'Root/Show - 01.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Root/Show - 02.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 2, name: 'Root/Русские субтитры [Dreamers Team]/Show - 01.ass', priority: 1, progress: 1, size: 1 },
+    { index: 3, name: 'Root/Русские субтитры [Dreamers Team]/Show - 02.ass', priority: 1, progress: 1, size: 1 },
+    { index: 4, name: 'Root/Русские субтитры [Dreamers Team]/Show - 01.srt', priority: 1, progress: 1, size: 1 },
+    { index: 5, name: 'Root/Show - 01.ru.ass', priority: 1, progress: 1, size: 1 },
+    { index: 6, name: 'Root/Русская озвучка [AAC]/Show - 01.mka', priority: 1, progress: 1, size: 1 },
+  ])
+
+  await page.goto(routes.torrentSubtitles(hash))
+
+  await modal.expectOpen('Anime Show')
+  await modal.expectInputValue('Language for Root/Русские субтитры [Dreamers Team]', 'ru')
+  await modal.expectText('Root/Show - 01.ru.2.srt')
+  await modal.expectInputValue('Folder for existing subtitles in Root', 'ru')
+
+  await modal.setAsideFolder('Root', 'orig')
+  await modal.expectText(/Root\/orig\/Show - 01\.ru\.ass/)
+
+  await modal.move()
+  await expect(page.locator('.dialog')).toContainText('Move 3 subtitle files')
+  await expect(page.locator('.dialog')).toContainText('move 1 existing subtitle file aside')
+  await modal.confirm()
+
+  await expect.poll(() => actions.renameFile.length).toBe(4)
+  expect(actions.stop).toHaveLength(0)
+  expect(actions.start).toHaveLength(0)
+  expect(actions.renameFile[0]).toMatchObject({
+    hash,
+    oldPath: 'Root/Show - 01.ru.ass',
+    newPath: 'Root/orig/Show - 01.ru.ass',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Root/Русские субтитры [Dreamers Team]/Show - 01.ass',
+    newPath: 'Root/Show - 01.ru.ass',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Root/Русские субтитры [Dreamers Team]/Show - 01.srt',
+    newPath: 'Root/Show - 01.ru.2.srt',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Root/Русские субтитры [Dreamers Team]/Show - 02.ass',
+    newPath: 'Root/Show - 02.ru.ass',
+  })
+  await modal.expectSummary('Moved 3 subtitle files.')
+  await modal.expectSummary('Moved 1 existing subtitle file aside.')
 })
 
 test('torrent category: change category', async ({ page }) => {

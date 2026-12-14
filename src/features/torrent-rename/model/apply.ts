@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@/shared/lib/utils'
 import type { RenameChange } from './plan'
 
 export interface FailedRename {
@@ -35,15 +36,6 @@ export interface ExecuteRenameParams {
   client: RenameClient
 }
 
-const errorMessage = (error: unknown) => {
-  if (error instanceof Error && error.message) {
-    return error.message
-  }
-
-  const text = String(error ?? '').trim()
-  return text || 'Request failed'
-}
-
 export const executeRenamePlan = async ({
   id,
   changes,
@@ -64,7 +56,7 @@ export const executeRenamePlan = async ({
       await client.pause(id)
       pausedByUs = true
     } catch (error) {
-      summary.pauseError = errorMessage(error)
+      summary.pauseError = getErrorMessage(error)
       return summary
     }
   }
@@ -78,7 +70,7 @@ export const executeRenamePlan = async ({
         summary.failed.push({
           oldPath: change.oldPath,
           newPath: change.newPath,
-          error: errorMessage(error),
+          error: getErrorMessage(error),
         })
       }
     }
@@ -91,7 +83,7 @@ export const executeRenamePlan = async ({
         summary.torrentRename = {
           name: torrentName,
           ok: false,
-          error: errorMessage(error),
+          error: getErrorMessage(error),
         }
       }
     }
@@ -100,7 +92,7 @@ export const executeRenamePlan = async ({
       try {
         await client.resume(id)
       } catch (error) {
-        summary.resumeError = errorMessage(error)
+        summary.resumeError = getErrorMessage(error)
       }
     }
   }
