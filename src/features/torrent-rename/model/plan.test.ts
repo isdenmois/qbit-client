@@ -33,12 +33,14 @@ const resolve = ({
   selected,
   overrides = [],
   currentTorrentName = 'Old.Release',
+  seasonExplicit = false,
   ...patch
 }: {
   files: TorrentFile[]
   selected: Iterable<number>
   overrides?: [number, RowOverride][]
   currentTorrentName?: string
+  seasonExplicit?: boolean
   series?: string
   year?: string
   includeTitle?: boolean
@@ -53,6 +55,7 @@ const resolve = ({
     overrides: new Map(overrides),
     settings: settings(patch),
     currentTorrentName,
+    seasonExplicit,
   })
 
 describe('defaultSettings', () => {
@@ -165,16 +168,54 @@ describe('resolveRenamePlan', () => {
     expect(plan.changes.map((change) => change.newPath)).toStrictEqual(['Old/S01E02.mkv', 'Old/S01E03.mkv'])
   })
 
-  it('applies the top Season field to rows parsed from the filename', () => {
+  it('guesses season and episode from parent folders and filenames', () => {
     // arrange
-    const files = [file(0, 'Old/Show.S01E05.mkv')]
+    const files = [file(0, 'Солдаты 3/10 серия.mkv')]
 
     // act
-    const plan = resolve({ files, selected: [0], season: 2 })
+    const plan = resolve({ files, selected: [0], series: 'Солдаты', currentTorrentName: 'Солдаты 3' })
 
     // assert
-    expect(plan.rows[0]).toMatchObject({ season: 2, episode: 5 })
-    expect(plan.changes[0].newPath).toBe('Old/S02E05.mkv')
+    expect(plan.rows[0]).toMatchObject({ season: 3, episode: 10 })
+    expect(plan.changes[0].newPath).toBe('Солдаты 3/S03E10.mkv')
+    expect(plan.torrentName).toBe('Солдаты Season 3')
+  })
+
+  it('uses a guessed folder season for files that only have an episode fallback', () => {
+    // arrange
+    const files = [file(0, 'Солдаты 3/extra.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0], startEpisode: '5' })
+
+    // assert
+    expect(plan.rows[0]).toMatchObject({ season: 3, episode: 5 })
+    expect(plan.changes[0].newPath).toBe('Солдаты 3/S03E05.mkv')
+  })
+
+  it('keeps different folder-guessed seasons when the top Season is not explicit', () => {
+    // arrange
+    const files = [file(0, 'Солдаты 1/01 серия.mkv'), file(1, 'Солдаты 2/02 серия.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0, 1] })
+
+    // assert
+    expect(plan.rows.map((row) => row.season)).toStrictEqual([1, 2])
+    expect(plan.changes.map((change) => change.newPath)).toStrictEqual(['Солдаты 1/S01E01.mkv', 'Солдаты 2/S02E02.mkv'])
+    expect(plan.torrentName).toBe('My Show')
+  })
+
+  it('lets an explicitly set top Season field override folder guesses', () => {
+    // arrange
+    const files = [file(0, 'Солдаты 3/10 серия.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0], season: 2, seasonExplicit: true })
+
+    // assert
+    expect(plan.rows[0]).toMatchObject({ season: 2, episode: 10 })
+    expect(plan.changes[0].newPath).toBe('Солдаты 3/S02E10.mkv')
     expect(plan.torrentName).toBe('My Show Season 2')
   })
 

@@ -7,6 +7,7 @@ import {
   defaultSettings,
   executeRenamePlan,
   getDir,
+  guessSeason,
   normalizeSelection,
   preselectVideos,
   type RenameRow,
@@ -31,15 +32,36 @@ const overrides = ref(new Map<number, RowOverride>())
 const showConfirm = ref(false)
 const applying = ref(false)
 const summary = ref<RenameSummary | null>(null)
+const seasonExplicit = ref(false)
+const inferredSeason = ref<number | null>(null)
 
 let defaultsApplied = false
+let suppressSeasonExplicit = false
+
+watch(
+  () => settings.season,
+  () => {
+    if (!suppressSeasonExplicit) {
+      seasonExplicit.value = true
+    }
+  },
+  { flush: 'sync' },
+)
 
 const applyDefaults = (name: string) => {
   if (defaultsApplied || !name) {
     return
   }
 
+  suppressSeasonExplicit = true
   Object.assign(settings, defaultSettings(name))
+
+  if (inferredSeason.value !== null) {
+    settings.season = String(inferredSeason.value)
+  }
+
+  suppressSeasonExplicit = false
+  seasonExplicit.value = false
   defaultsApplied = true
 }
 
@@ -69,10 +91,21 @@ const loadFiles = async () => {
   loadError.value = ''
 
   try {
-    files.value = await api.torrent.files(props.id)
-    selected.value = preselectVideos(files.value)
+    const loadedFiles = await api.torrent.files(props.id)
+    const nextSelected = preselectVideos(loadedFiles)
+    const guessedSeason = guessSeason(loadedFiles, nextSelected)
+
+    files.value = loadedFiles
+    selected.value = nextSelected
     overrides.value = new Map()
     summary.value = null
+    inferredSeason.value = guessedSeason
+
+    if (guessedSeason !== null && !seasonExplicit.value && settings.season !== String(guessedSeason)) {
+      suppressSeasonExplicit = true
+      settings.season = String(guessedSeason)
+      suppressSeasonExplicit = false
+    }
   } catch {
     loadError.value = 'Failed to load torrent files'
   } finally {
@@ -89,6 +122,7 @@ const plan = computed(() =>
     overrides: overrides.value,
     settings: { ...settings },
     currentTorrentName: currentName.value,
+    seasonExplicit: seasonExplicit.value,
   }),
 )
 

@@ -6,6 +6,7 @@ import {
   formatSeasonFolder,
   getDir,
   getStem,
+  inferSeasonFromPath,
   isExtraOrSample,
   naturalCompare,
   parseEpisodeFromFilename,
@@ -64,6 +65,7 @@ export interface ResolveRenamePlanParams {
   overrides: ReadonlyMap<number, RowOverride>
   settings: RenameSettings
   currentTorrentName: string
+  seasonExplicit?: boolean
 }
 
 export interface SidecarVideo {
@@ -114,6 +116,29 @@ export const preselectVideos = (files: TorrentFile[]) =>
       .filter((file) => classifyFile(file.name) === 'video' && !isExtraOrSample(file.name))
       .map((file) => file.index),
   )
+
+export const guessSeason = (files: TorrentFile[], selected: ReadonlySet<number>) => {
+  const counts = new Map<number, number>()
+
+  for (const file of files) {
+    if (!selected.has(file.index) || classifyFile(file.name) !== 'video') {
+      continue
+    }
+
+    const parsed = parseEpisodeFromFilename(file.name)
+    const season = parsed?.season ?? inferSeasonFromPath(file.name)
+
+    if (season !== undefined) {
+      counts.set(season, (counts.get(season) ?? 0) + 1)
+    }
+  }
+
+  if (counts.size === 0) {
+    return null
+  }
+
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]
+}
 
 export const matchSidecar = (sidecarPath: string, selectedVideos: SidecarVideo[]): SidecarMatch | null => {
   const sidecar = splitFilePath(sidecarPath)
@@ -172,6 +197,7 @@ export const resolveRenamePlan = ({
   overrides,
   settings,
   currentTorrentName,
+  seasonExplicit = false,
 }: ResolveRenamePlanParams): RenamePlan => {
   const normalizedSelection = normalizeSelection(files, selected)
   const errors: string[] = []
@@ -213,7 +239,15 @@ export const resolveRenamePlan = ({
 
   const videoResolutions = new Map<number, VideoResolution>()
   const usedBySeason = new Map<number, Set<number>>()
-  const fallbackVideos: typeof ordered = []
+  const fallbackVideos: { info: (typeof ordered)[number]; season: number | null }[] = []
+
+  const resolveSeason = (parsedSeason: number | undefined, inferredSeason?: number) => {
+    if (seasonExplicit) {
+      return seasonValue
+    }
+
+    return parsedSeason ?? inferredSeason ?? seasonValue
+  }
 
   const addUsed = (season: number, episode: number) => {
     const used = usedBySeason.get(season) ?? new Set<number>()
@@ -255,32 +289,38 @@ export const resolveRenamePlan = ({
     const parsed = parseEpisodeFromFilename(info.path)
 
     if (parsed) {
+      const season = resolveSeason(parsed.season)
+
       videoResolutions.set(info.index, {
-        season: seasonValue,
+        season,
         episode: parsed.episode,
         manual: false,
         errors: [],
       })
 
-      if (isSelected && seasonValue !== null) {
-        addUsed(seasonValue, parsed.episode)
+      if (isSelected && season !== null) {
+        addUsed(season, parsed.episode)
       }
-    } else if (isSelected) {
-      fallbackVideos.push(info)
     } else {
-      videoResolutions.set(info.index, {
-        season: seasonValue,
-        episode: null,
-        manual: false,
-        errors: [],
-      })
+      const season = resolveSeason(undefined, inferSeasonFromPath(info.path))
+
+      if (isSelected) {
+        fallbackVideos.push({ info, season })
+      } else {
+        videoResolutions.set(info.index, {
+          season,
+          episode: null,
+          manual: false,
+          errors: [],
+        })
+      }
     }
   }
 
-  for (const info of fallbackVideos) {
-    if (seasonValue === null || startEpisode === null) {
+  for (const { info, season } of fallbackVideos) {
+    if (season === null || startEpisode === null) {
       videoResolutions.set(info.index, {
-        season: seasonValue,
+        season,
         episode: null,
         manual: false,
         errors: [],
@@ -289,7 +329,7 @@ export const resolveRenamePlan = ({
       continue
     }
 
-    const used = usedBySeason.get(seasonValue) ?? new Set<number>()
+    const used = usedBySeason.get(season) ?? new Set<number>()
     let episode = startEpisode
 
     while (used.has(episode)) {
@@ -297,10 +337,10 @@ export const resolveRenamePlan = ({
     }
 
     used.add(episode)
-    usedBySeason.set(seasonValue, used)
+    usedBySeason.set(season, used)
 
     videoResolutions.set(info.index, {
-      season: seasonValue,
+      season,
       episode,
       manual: false,
       errors: [],

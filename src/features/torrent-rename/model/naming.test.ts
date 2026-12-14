@@ -3,6 +3,7 @@ import {
   classifyFile,
   formatEpisode,
   formatSeasonFolder,
+  inferSeasonFromPath,
   isExtraOrSample,
   naturalCompare,
   parseEpisodeFromFilename,
@@ -34,6 +35,26 @@ describe('parseEpisodeFromFilename', () => {
     expect(parseEpisodeFromFilename('720p.mkv')).toBeNull()
     expect(parseEpisodeFromFilename('Show.10bit.mkv')).toBeNull()
     expect(parseEpisodeFromFilename('Show.x264.mkv')).toBeNull()
+  })
+
+  it('infers the season from parent folders', () => {
+    expect(parseEpisodeFromFilename('Солдаты 3/10 серия.mkv')).toStrictEqual({ season: 3, episode: 10 })
+    expect(parseEpisodeFromFilename('Show/Season 2/05.mkv')).toStrictEqual({ season: 2, episode: 5 })
+    expect(parseEpisodeFromFilename('Show/Сезон 4/05.mkv')).toStrictEqual({ season: 4, episode: 5 })
+    expect(parseEpisodeFromFilename('Show/S03/05.mkv')).toStrictEqual({ season: 3, episode: 5 })
+  })
+
+  it('prefers an explicit filename season over the folder season', () => {
+    expect(parseEpisodeFromFilename('Show/Season 1/Show.S02E05.mkv')).toStrictEqual({
+      season: 2,
+      episode: 5,
+    })
+  })
+
+  it('infers seasons from folders without relying on episode parsing', () => {
+    expect(inferSeasonFromPath('Солдаты 3/extra.mkv')).toBe(3)
+    expect(inferSeasonFromPath('Show/Season 2/Part 1/extra.mkv')).toBe(2)
+    expect(inferSeasonFromPath('Show/extra.mkv')).toBeUndefined()
   })
 
   it('returns null when no episode is present', () => {
@@ -72,6 +93,19 @@ describe('parseTorrentName', () => {
 
     // assert
     expect(parsed).toStrictEqual({ series: 'Show Name', year: '', season: 1 })
+  })
+
+  it('guesses a trailing season number and removes it from the series name', () => {
+    // act
+    const parsed = parseTorrentName('Солдаты 3')
+
+    // assert
+    expect(parsed).toStrictEqual({ series: 'Солдаты', year: '', season: 3 })
+  })
+
+  it('does not treat numeric titles such as The 100 or 9-1-1 as seasons', () => {
+    expect(parseTorrentName('The 100')).toStrictEqual({ series: 'The 100', year: '', season: 1 })
+    expect(parseTorrentName('9-1-1')).toStrictEqual({ series: '9-1-1', year: '', season: 1 })
   })
 })
 

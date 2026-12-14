@@ -134,6 +134,31 @@ describe('TorrentRename', () => {
     expect(queryByText('Old/Season 2/S02E01.en.srt')).toBeFalsy()
   })
 
+  it('guesses season from a folder name and episode from a localized filename', async () => {
+    // arrange & act
+    const { getByLabelText, getByText } = await renderRename([file(0, 'Солдаты 3/10 серия.mkv')], {
+      name: 'Солдаты 3',
+    })
+
+    // assert
+    expect((getByLabelText('Series') as HTMLInputElement).value).toBe('Солдаты')
+    expect((getByLabelText('Season number') as HTMLInputElement).value).toBe('3')
+    expect((getByLabelText('Солдаты 3/10 серия.mkv season') as HTMLInputElement).value).toBe('3')
+    expect((getByLabelText('Солдаты 3/10 серия.mkv episode') as HTMLInputElement).value).toBe('10')
+    expect(getByText('Солдаты 3/S03E10.mkv')).toBeTruthy()
+  })
+
+  it('syncs the top Season field to a season guessed from file folders', async () => {
+    // arrange & act
+    const { getByLabelText, getByText } = await renderRename([file(0, 'Солдаты 3/10 серия.mkv')], {
+      name: 'Old.Release',
+    })
+
+    // assert
+    expect((getByLabelText('Season number') as HTMLInputElement).value).toBe('3')
+    expect(getByText('Солдаты 3/S03E10.mkv')).toBeTruthy()
+  })
+
   it('applies the top Season field to episodes parsed from filenames', async () => {
     // arrange
     const { getByLabelText, getByText } = await renderRename([file(0, 'Old/Show.S01E01.mkv')], {

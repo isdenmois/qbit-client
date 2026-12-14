@@ -1,4 +1,4 @@
-import { splitFilePath } from '@/shared/lib/files'
+import { getDir, splitFilePath } from '@/shared/lib/files'
 
 export * from '@/shared/lib/files'
 
@@ -32,8 +32,65 @@ const TORRENT_QUALITY_PATTERN = new RegExp(
   'i',
 )
 
+const SEASON_PATTERNS = [
+  /(?:season|сезон)[\s._-]*(\d{1,3})(?![0-9])/i,
+  /(\d{1,3})[\s._-]*(?:й[\s._-]*)?(?:season|сезон)(?![a-zа-яё])/i,
+  /(?:^|[\s._-])s(\d{1,3})(?=$|[\s._-])/i,
+]
+
+const TRAILING_SEASON_PATTERN = /(?:^|[\s._-])(\d{1,2})$/
+const NUMERIC_TITLE_PATTERN = /^\d+(?:[-.]\d+)+$/
+
+const parseExplicitSeason = (value: string) => {
+  for (const pattern of SEASON_PATTERNS) {
+    const match = pattern.exec(value)
+
+    if (match) {
+      return Number(match[1])
+    }
+  }
+
+  return undefined
+}
+
+const parseTrailingSeason = (value: string) => {
+  const trimmed = value.trim()
+
+  if (!trimmed || NUMERIC_TITLE_PATTERN.test(trimmed)) {
+    return undefined
+  }
+
+  const match = TRAILING_SEASON_PATTERN.exec(trimmed)
+  return match ? Number(match[1]) : undefined
+}
+
+export const inferSeasonFromPath = (path: string): number | undefined => {
+  const segments = getDir(path).split('/').filter(Boolean).reverse()
+
+  for (const segment of segments) {
+    const season = parseExplicitSeason(segment)
+
+    if (season !== undefined) {
+      return season
+    }
+  }
+
+  for (const segment of segments) {
+    const season = parseTrailingSeason(segment)
+
+    if (season !== undefined) {
+      return season
+    }
+  }
+
+  return undefined
+}
+
 export const parseEpisodeFromFilename = (path: string): ParsedEpisode | null => {
   const { stem } = splitFilePath(path)
+  const folderSeason = inferSeasonFromPath(path)
+  const withSeason = (episode: number): ParsedEpisode =>
+    folderSeason === undefined ? { episode } : { season: folderSeason, episode }
 
   const sxxeyy = SXXEYY_PATTERN.exec(stem)
   if (sxxeyy) {
@@ -47,17 +104,17 @@ export const parseEpisodeFromFilename = (path: string): ParsedEpisode | null => 
 
   const episode = EPISODE_PATTERN.exec(stem)
   if (episode) {
-    return { episode: Number(episode[1]) }
+    return withSeason(Number(episode[1]))
   }
 
   const leading = LEADING_NUMBER_PATTERN.exec(stem)
   if (leading) {
-    return { episode: Number(leading[1]) }
+    return withSeason(Number(leading[1]))
   }
 
   const trailing = TRAILING_NUMBER_PATTERN.exec(stem)
   if (trailing) {
-    return { episode: Number(trailing[1]) }
+    return withSeason(Number(trailing[1]))
   }
 
   return null
@@ -90,7 +147,13 @@ export const parseTorrentName = (name: string): ParsedTorrentName => {
   const cutoff = firstMatchIndex(yearMatch, seasonMatch, seasonWordMatch, episodeMatch, qualityMatch)
   const rawTitle = cutoff === null ? name : name.slice(0, cutoff)
 
-  const cleaned = rawTitle
+  const seasonCandidates = [seasonMatch, seasonWordMatch]
+    .filter((match): match is RegExpExecArray => match !== null)
+    .sort((a, b) => a.index - b.index)
+  const trailingSeason = seasonCandidates.length === 0 ? parseTrailingSeason(rawTitle) : undefined
+  const title = trailingSeason === undefined ? rawTitle : rawTitle.replace(/[\s._-]*\d{1,2}$/, '')
+
+  const cleaned = title
     .replace(/^\s*\[[^\]]*\]\s*/, '')
     .replace(/[._]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -99,11 +162,7 @@ export const parseTorrentName = (name: string): ParsedTorrentName => {
   const fallback = name.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
 
   const series = titleCase(cleaned) || titleCase(fallback) || name.trim()
-
-  const seasonCandidates = [seasonMatch, seasonWordMatch]
-    .filter((match): match is RegExpExecArray => match !== null)
-    .sort((a, b) => a.index - b.index)
-  const season = seasonCandidates.length ? Number(seasonCandidates[0][1]) : 1
+  const season = seasonCandidates.length ? Number(seasonCandidates[0][1]) : (trailingSeason ?? 1)
 
   return {
     series,

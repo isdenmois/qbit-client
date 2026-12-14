@@ -451,6 +451,27 @@ test('torrent subtitles: move misplaced subtitles, number duplicates, and set co
   await modal.expectSummary('Moved 1 existing subtitle file aside.')
 })
 
+test('torrent rename: guesses season from a folder name', async ({ page }) => {
+  const modal = new TorrentRenameModal(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const seed = maindataSeed()
+  seed.torrents[hash] = {
+    ...seed.torrents[hash],
+    name: 'Солдаты 3',
+    state: 'pausedUP',
+  }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [{ index: 0, name: 'Солдаты 3/10 серия.mkv', priority: 1, progress: 1, size: 1 }])
+
+  await page.goto(routes.torrentRename(hash))
+
+  await modal.expectOpen('Солдаты 3')
+  await expect(modal.seriesInput).toHaveValue('Солдаты')
+  await expect(modal.seasonInput).toHaveValue('3')
+  await modal.expectText('Солдаты 3/S03E10.mkv')
+})
+
 test('torrent category: change category', async ({ page }) => {
   await page.goto(routes.torrentCategory('2222222222222222222222222222222222222222'))
 
