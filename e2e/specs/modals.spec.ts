@@ -16,6 +16,7 @@ import { LimitsModal } from '../pages/modals/limits.modal'
 import { TorrentCategoryModal } from '../pages/modals/torrent-category.modal'
 import { TorrentContentModal } from '../pages/modals/torrent-content.modal'
 import { TorrentDetailsModal } from '../pages/modals/torrent-details.modal'
+import { TorrentRenameModal } from '../pages/modals/torrent-rename.modal'
 import { routes } from '../utils/routes'
 import { takeModalScreenshot, takeScreenshot } from '../utils/take-screenshot'
 
@@ -277,6 +278,116 @@ test('torrent content: enabling a skipped file resumes a paused torrent', async 
   // assert: the paused torrent is resumed
   await expect.poll(() => actions.start.length).toBe(1)
   expect(actions.start[0].hashes).toBe(hash)
+})
+
+test('torrent rename: fix episode names, opt in subtitle, rename torrent', async ({ page }) => {
+  const modal = new TorrentRenameModal(page)
+  const actions = await mockTorrentActions(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const seed = maindataSeed()
+  seed.torrents[hash] = {
+    ...seed.torrents[hash],
+    name: 'the.show.2024.S02.1080p.WEB-DL',
+    state: 'uploading',
+  }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [
+    { index: 0, name: 'Old/Season 2/01.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Old/Season 2/01.en.srt', priority: 1, progress: 1, size: 1 },
+    { index: 2, name: 'Old/Season 2/02.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 3, name: 'Old/Season 2/info.nfo', priority: 1, progress: 1, size: 1 },
+    { index: 4, name: 'Old/Season 2/sample.mkv', priority: 1, progress: 1, size: 1 },
+  ])
+
+  await page.goto(routes.torrentRename(hash))
+
+  await modal.expectOpen('the.show.2024.S02.1080p.WEB-DL')
+  await expect(modal.seriesInput).toHaveValue('The Show')
+  await expect(modal.yearInput).toHaveValue('2024')
+  await expect(modal.seasonInput).toHaveValue('2')
+  await modal.expectText('Old/Season 2/S02E01.mkv')
+
+  await modal.checkFile('Old/Season 2/01.en.srt')
+  await modal.expectText('Old/Season 2/S02E01.en.srt')
+
+  await modal.apply()
+  await expect(page.locator('.dialog')).toContainText('paused during the rename and resumed afterward')
+  await modal.confirm()
+
+  await expect.poll(() => actions.rename.length).toBe(1)
+  expect(actions.stop).toHaveLength(1)
+  expect(actions.start).toHaveLength(1)
+  expect(actions.renameFile).toHaveLength(3)
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/01.en.srt',
+    newPath: 'Old/Season 2/S02E01.en.srt',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/01.mkv',
+    newPath: 'Old/Season 2/S02E01.mkv',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/02.mkv',
+    newPath: 'Old/Season 2/S02E02.mkv',
+  })
+  expect(actions.rename[0]).toMatchObject({ hash, name: 'The Show Season 2' })
+  await modal.expectSummary('Renamed 3 files.')
+  await modal.expectSummary('Torrent renamed to "The Show Season 2".')
+})
+
+test('torrent rename: blocks duplicate targets', async ({ page }) => {
+  const modal = new TorrentRenameModal(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const seed = maindataSeed()
+  seed.torrents[hash] = { ...seed.torrents[hash], name: 'Show.S01.1080p' }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [
+    { index: 0, name: 'Old/01.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Old/01 - copy.mkv', priority: 1, progress: 1, size: 1 },
+  ])
+
+  await page.goto(routes.torrentRename(hash))
+
+  await modal.expectOpen('Show.S01.1080p')
+  await expect(page.locator('.modal').getByText('Duplicate target path')).toHaveCount(2)
+  await modal.expectApplyDisabled()
+})
+
+test('torrent rename: reports partial failures and keeps going', async ({ page }) => {
+  const modal = new TorrentRenameModal(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const actions = await mockTorrentActions(page, {
+    failRenamePaths: ['Old/Season 2/01.mkv'],
+  })
+  const seed = maindataSeed()
+  seed.torrents[hash] = {
+    ...seed.torrents[hash],
+    name: 'the.show.2024.S02.1080p.WEB-DL',
+    state: 'pausedUP',
+  }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [
+    { index: 0, name: 'Old/Season 2/01.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Old/Season 2/02.mkv', priority: 1, progress: 1, size: 1 },
+  ])
+
+  await page.goto(routes.torrentRename(hash))
+
+  await modal.expectOpen('the.show.2024.S02.1080p.WEB-DL')
+  await modal.apply()
+  await modal.confirm()
+
+  await expect.poll(() => actions.renameFile.length).toBe(2)
+  expect(actions.stop).toHaveLength(0)
+  await expect(page.locator('.summary')).toContainText('Failed to rename Old/Season 2/01.mkv')
+  await modal.expectSummary('Renamed 1 file.')
+  await modal.expectSummary('Torrent renamed to "The Show Season 2".')
 })
 
 test('torrent category: change category', async ({ page }) => {

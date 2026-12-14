@@ -10,6 +10,7 @@ import documentCross from './document-cross.svg'
 import documentPlus from './document-plus.svg'
 import documentSpeed from './document-speed.svg'
 import download from './download.svg'
+import edit from './edit.svg'
 import file from './file.svg'
 import folder from './folder.svg'
 import folderCheck from './folder-check.svg'
@@ -41,6 +42,7 @@ export const icons = {
   documentPlus,
   documentSpeed,
   download,
+  edit,
   file,
   folder,
   folderCheck,

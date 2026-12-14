@@ -1,0 +1,359 @@
+import { describe, expect, it } from 'vitest'
+import type { TorrentFile } from '@/shared/api'
+import {
+  defaultSettings,
+  normalizeSelection,
+  preselectVideos,
+  type RenameSettings,
+  type RowOverride,
+  resolveRenamePlan,
+} from './plan'
+
+const file = (index: number, name: string): TorrentFile => ({
+  index,
+  name,
+  priority: 1,
+  progress: 1,
+  size: 100,
+})
+
+const settings = (patch: Partial<RenameSettings> = {}): RenameSettings => ({
+  series: 'My Show',
+  year: '2024',
+  includeTitle: false,
+  includeSeason: false,
+  includeYear: false,
+  season: '1',
+  startEpisode: '1',
+  ...patch,
+})
+
+const resolve = ({
+  files,
+  selected,
+  overrides = [],
+  currentTorrentName = 'Old.Release',
+  ...patch
+}: {
+  files: TorrentFile[]
+  selected: Iterable<number>
+  overrides?: [number, RowOverride][]
+  currentTorrentName?: string
+  series?: string
+  year?: string
+  includeTitle?: boolean
+  includeSeason?: boolean
+  includeYear?: boolean
+  season?: string
+  startEpisode?: string
+}) =>
+  resolveRenamePlan({
+    files,
+    selected: new Set(selected),
+    overrides: new Map(overrides),
+    settings: settings(patch),
+    currentTorrentName,
+  })
+
+describe('defaultSettings', () => {
+  it('prefills series, year, and season from the torrent name', () => {
+    // act
+    const defaults = defaultSettings('the.show.2024.S02.1080p.WEB-DL')
+
+    // assert
+    expect(defaults).toStrictEqual({
+      series: 'The Show',
+      year: '2024',
+      includeTitle: false,
+      includeSeason: false,
+      includeYear: false,
+      season: '2',
+      startEpisode: '1',
+    })
+  })
+})
+
+describe('preselectVideos', () => {
+  it('selects videos except samples/extras and leaves sidecars and other files unchecked', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/Season 1/01.mkv'),
+      file(1, 'Old/Season 1/01.en.srt'),
+      file(2, 'Old/Season 1/info.nfo'),
+      file(3, 'Old/Season 1/sample.mkv'),
+      file(4, 'Old/Season 1/Extras/interview.mkv'),
+      file(5, 'Old/Season 1/02.MP4'),
+    ]
+
+    // act
+    const selected = preselectVideos(files)
+
+    // assert
+    expect([...selected]).toStrictEqual([0, 5])
+  })
+})
+
+describe('resolveRenamePlan', () => {
+  it('renames selected files in place and inherits sidecar numbering', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/Season 1/01.mkv'),
+      file(1, 'Old/Season 1/02.mkv'),
+      file(2, 'Old/Season 1/03.mkv'),
+      file(3, 'Old/Season 1/01.en.srt'),
+      file(4, 'Old/Season 1/info.nfo'),
+      file(5, 'Old/Season 1/sample.mkv'),
+    ]
+    const selected = preselectVideos(files)
+
+    // act
+    const plan = resolve({ files, selected })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('Old/Season 1/01.mkv')).toMatchObject({
+      selected: true,
+      season: 1,
+      episode: 1,
+      targetPath: 'Old/Season 1/S01E01.mkv',
+    })
+    expect(row('Old/Season 1/02.mkv')?.targetPath).toBe('Old/Season 1/S01E02.mkv')
+    expect(row('Old/Season 1/03.mkv')?.targetPath).toBe('Old/Season 1/S01E03.mkv')
+    expect(row('Old/Season 1/01.en.srt')).toMatchObject({
+      kind: 'sidecar',
+      selectable: true,
+      selected: false,
+      season: 1,
+      episode: 1,
+      targetPath: null,
+    })
+    expect(row('Old/Season 1/info.nfo')).toMatchObject({ selectable: false, targetPath: null })
+    expect(row('Old/Season 1/sample.mkv')).toMatchObject({ selectable: true, selected: false })
+    expect(plan.changes).toStrictEqual([
+      {
+        index: 0,
+        oldPath: 'Old/Season 1/01.mkv',
+        newPath: 'Old/Season 1/S01E01.mkv',
+      },
+      {
+        index: 1,
+        oldPath: 'Old/Season 1/02.mkv',
+        newPath: 'Old/Season 1/S01E02.mkv',
+      },
+      {
+        index: 2,
+        oldPath: 'Old/Season 1/03.mkv',
+        newPath: 'Old/Season 1/S01E03.mkv',
+      },
+    ])
+    expect(plan.torrentName).toBe('My Show Season 1')
+    expect(plan.torrentNameChanged).toBe(true)
+    expect(plan.canApply).toBe(true)
+  })
+
+  it('falls back to the next unused episode from Start episode per season', () => {
+    // arrange
+    const files = [file(0, 'Old/02.mkv'), file(1, 'Old/extra.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0, 1], startEpisode: '2' })
+
+    // assert
+    expect(plan.rows.find((row) => row.path === 'Old/02.mkv')?.episode).toBe(2)
+    expect(plan.rows.find((row) => row.path === 'Old/extra.mkv')?.episode).toBe(3)
+    expect(plan.changes.map((change) => change.newPath)).toStrictEqual(['Old/S01E02.mkv', 'Old/S01E03.mkv'])
+  })
+
+  it('uses an explicit season from the filename over the top Season field', () => {
+    // arrange
+    const files = [file(0, 'Old/Show.S02E05.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0], season: '1' })
+
+    // assert
+    expect(plan.rows[0]).toMatchObject({ season: 2, episode: 5 })
+    expect(plan.changes[0].newPath).toBe('Old/S02E05.mkv')
+    expect(plan.torrentName).toBe('My Show Season 2')
+  })
+
+  it('builds the target tree from save path according to the path checkboxes', () => {
+    // arrange
+    const files = [file(0, 'Old.Release/Season 1/01.mkv')]
+    const target = (patch: Partial<RenameSettings>) =>
+      resolve({ files, selected: [0], series: 'My Show: Part 2', ...patch }).changes[0]?.newPath
+
+    // act & assert
+    expect(target({})).toBe('Old.Release/Season 1/S01E01.mkv')
+    expect(target({ includeTitle: true })).toBe('My Show - Part 2/S01E01.mkv')
+    expect(target({ includeSeason: true })).toBe('Season 01/S01E01.mkv')
+    expect(target({ includeTitle: true, includeSeason: true })).toBe('My Show - Part 2/Season 01/S01E01.mkv')
+    expect(target({ includeTitle: true, includeYear: true })).toBe('My Show - Part 2 (2024)/S01E01.mkv')
+    expect(target({ includeTitle: true, includeSeason: true, includeYear: true })).toBe(
+      'My Show - Part 2 (2024)/Season 01/S01E01.mkv',
+    )
+  })
+
+  it('uses each row season for the season folder and torrent name when overridden', () => {
+    // arrange
+    const files = [file(0, 'Old/01.mkv'), file(1, 'Old/02.mkv')]
+    const overrides: [number, RowOverride][] = [[1, { season: '2', episode: '1' }]]
+
+    // act
+    const plan = resolve({
+      files,
+      selected: [0, 1],
+      overrides,
+      includeTitle: true,
+      includeSeason: true,
+    })
+
+    // assert
+    expect(plan.changes.map((change) => change.newPath)).toStrictEqual([
+      'My Show/Season 01/S01E01.mkv',
+      'My Show/Season 02/S02E01.mkv',
+    ])
+    expect(plan.torrentName).toBe('My Show')
+  })
+
+  it('renames checked sidecars to follow their matching video, including suffix and folder', () => {
+    // arrange
+    const files = [file(0, 'Old/01.mkv'), file(1, 'Old/01.en.srt'), file(2, 'Old/02.mkv'), file(3, 'Old/02.forced.ass')]
+
+    // act
+    const plan = resolve({
+      files,
+      selected: [0, 1, 2, 3],
+      includeTitle: true,
+    })
+
+    // assert
+    expect(plan.changes.map((change) => change.newPath)).toStrictEqual([
+      'My Show/S01E01.en.srt',
+      'My Show/S01E01.mkv',
+      'My Show/S01E02.forced.ass',
+      'My Show/S01E02.mkv',
+    ])
+  })
+
+  it('disables and removes sidecars without a unique matching checked video', () => {
+    // arrange
+    const files = [file(0, 'S1/01.mkv'), file(1, 'S2/01.mkv'), file(2, 'Other/01.en.srt')]
+
+    // act
+    const normalized = normalizeSelection(files, new Set([0, 1, 2]))
+    const plan = resolve({ files, selected: normalized })
+
+    // assert
+    expect([...normalized]).toStrictEqual([0, 1])
+    expect(plan.rows.find((row) => row.index === 2)).toMatchObject({
+      selectable: false,
+      selected: false,
+      targetPath: null,
+    })
+  })
+
+  it('matches an ambiguous-stem sidecar in the same folder', () => {
+    // arrange
+    const files = [file(0, 'S1/01.mkv'), file(1, 'S2/01.mkv'), file(2, 'S1/01.en.srt')]
+
+    // act
+    const plan = resolve({ files, selected: [0, 1, 2] })
+
+    // assert
+    expect(plan.rows.find((row) => row.index === 2)?.targetPath).toBe('S1/S01E01.en.srt')
+  })
+
+  it('orders rows by folder and natural filename order', () => {
+    // arrange
+    const files = [
+      file(0, 'B/10.mkv'),
+      file(1, 'A/2.mkv'),
+      file(2, 'A/10.mkv'),
+      file(3, 'A/1.mkv'),
+      file(4, 'root.mkv'),
+    ]
+
+    // act
+    const plan = resolve({ files, selected: [0, 1, 2, 3, 4] })
+
+    // assert
+    expect(plan.rows.map((row) => row.path)).toStrictEqual(['root.mkv', 'A/1.mkv', 'A/2.mkv', 'A/10.mkv', 'B/10.mkv'])
+  })
+
+  it('validates top fields, row overrides, and Year requirements', () => {
+    // arrange
+    const files = [file(0, 'Old/01.mkv')]
+
+    // act
+    const missingSeries = resolve({ files, selected: [0], series: ':::' })
+    const invalidNumbers = resolve({ files, selected: [0], season: '', startEpisode: '-1' })
+    const missingYear = resolve({
+      files,
+      selected: [0],
+      includeTitle: true,
+      includeYear: true,
+      year: '20',
+    })
+    const invalidOverride = resolve({
+      files,
+      selected: [0],
+      overrides: [[0, { season: '', episode: '2' }]],
+    })
+
+    // assert
+    expect(missingSeries.errors).toContain('Series is required')
+    expect(missingSeries.canApply).toBe(false)
+    expect(invalidNumbers.errors).toContain('Season must be a non-negative whole number')
+    expect(invalidNumbers.errors).toContain('Start episode must be a non-negative whole number')
+    expect(missingYear.errors).toContain('Year must be 4 digits')
+    expect(missingYear.rows[0].targetPath).toBeNull()
+    expect(missingYear.canApply).toBe(false)
+    expect(invalidOverride.rows[0].errors).toContain('Season must be a non-negative whole number')
+    expect(invalidOverride.canApply).toBe(false)
+  })
+
+  it('ignores Year when Title is unchecked', () => {
+    // arrange
+    const files = [file(0, 'Old/01.mkv')]
+
+    // act
+    const plan = resolve({ files, selected: [0], includeTitle: false, includeYear: true, year: '' })
+
+    // assert
+    expect(plan.errors).toStrictEqual([])
+    expect(plan.changes[0].newPath).toBe('Old/S01E01.mkv')
+  })
+
+  it('blocks duplicate targets and targets that already exist', () => {
+    // arrange
+    const duplicateFiles = [file(0, 'Old/01.mkv'), file(1, 'Old/01 - copy.mkv')]
+    const existingFiles = [file(0, 'Old/01.mkv'), file(1, 'Old/S01E01.mkv')]
+
+    // act
+    const duplicate = resolve({ files: duplicateFiles, selected: [0, 1] })
+    const existing = resolve({ files: existingFiles, selected: [0] })
+
+    // assert
+    expect(duplicate.rows.every((row) => row.errors.includes('Duplicate target path'))).toBe(true)
+    expect(duplicate.canApply).toBe(false)
+    expect(existing.rows[0].errors).toContain('Target path already exists')
+    expect(existing.canApply).toBe(false)
+  })
+
+  it('allows applying when only the torrent display name changes', () => {
+    // arrange
+    const files = [file(0, 'Old/S01E01.mkv')]
+
+    // act
+    const changed = resolve({ files, selected: [0] })
+    const unchanged = resolve({ files, selected: [0], currentTorrentName: 'My Show Season 1' })
+
+    // assert
+    expect(changed.changes).toStrictEqual([])
+    expect(changed.torrentNameChanged).toBe(true)
+    expect(changed.canApply).toBe(true)
+    expect(unchanged.canApply).toBe(false)
+  })
+})

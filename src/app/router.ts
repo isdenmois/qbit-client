@@ -34,6 +34,10 @@ export const router = createRouter({
               path: 'category',
               component: () => import('@/pages/torrent-category'),
             },
+            {
+              path: 'rename',
+              component: () => import('@/pages/torrent-rename'),
+            },
           ],
         },
       ],

@@ -59,6 +59,41 @@ describe('torrent add and parseMetadata', () => {
     expect(body.get('filePriorities')).toBe('1,0')
   })
 
+  it('should rename a file with old and new paths', async () => {
+    // arrange
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(''),
+    } as unknown as Response)
+
+    // act
+    await torrent.renameFile('abc', 'Show/01.mkv', 'Show/Season 01/S01E01.mkv')
+
+    // assert
+    const [, init] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/v2/torrents/renameFile') ?? []
+    const body = init?.body as FormData
+    expect(body.get('hash')).toBe('abc')
+    expect(body.get('oldPath')).toBe('Show/01.mkv')
+    expect(body.get('newPath')).toBe('Show/Season 01/S01E01.mkv')
+  })
+
+  it('should rename a torrent', async () => {
+    // arrange
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(''),
+    } as unknown as Response)
+
+    // act
+    await torrent.rename('abc', 'My Show Season 1')
+
+    // assert
+    const [, init] = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/v2/torrents/rename') ?? []
+    const body = init?.body as FormData
+    expect(body.get('hash')).toBe('abc')
+    expect(body.get('name')).toBe('My Show Season 1')
+  })
+
   it('should toggle sequential download for the given hashes', async () => {
     // arrange
     vi.spyOn(global, 'fetch').mockResolvedValue({

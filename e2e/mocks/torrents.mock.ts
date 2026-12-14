@@ -19,13 +19,15 @@ export const mockTorrentFiles = async (page: Page, hash: string, files: TorrentF
   )
 }
 
-export const mockTorrentActions = async (page: Page) => {
+export const mockTorrentActions = async (page: Page, options: { failRenamePaths?: string[] } = {}) => {
   const actions = {
     stop: [] as Record<string, string>[],
     start: [] as Record<string, string>[],
     delete: [] as Record<string, string>[],
     setCategory: [] as Record<string, string>[],
     filePrio: [] as Record<string, string>[],
+    renameFile: [] as Record<string, string>[],
+    rename: [] as Record<string, string>[],
     increasePrio: [] as Record<string, string>[],
     decreasePrio: [] as Record<string, string>[],
     toggleSequentialDownload: [] as Record<string, string>[],
@@ -53,6 +55,22 @@ export const mockTorrentActions = async (page: Page) => {
 
   await page.route('/api/v2/torrents/filePrio', async (route) => {
     actions.filePrio.push(parseForm(route.request().postData()))
+    return route.fulfill({ body: 'Ok.' })
+  })
+
+  await page.route('/api/v2/torrents/renameFile', async (route) => {
+    const form = parseForm(route.request().postData())
+    actions.renameFile.push(form)
+
+    if (options.failRenamePaths?.includes(form.oldPath)) {
+      return route.fulfill({ status: 409, body: 'Conflict' })
+    }
+
+    return route.fulfill({ body: 'Ok.' })
+  })
+
+  await page.route('/api/v2/torrents/rename', async (route) => {
+    actions.rename.push(parseForm(route.request().postData()))
     return route.fulfill({ body: 'Ok.' })
   })
 

@@ -132,6 +132,9 @@ export const torrent = {
   delete: (id: string, deleteFiles: boolean) =>
     http.url('/torrents/delete').formData({ hashes: id, deleteFiles }).post().text(),
   files: (id: string) => http.url('/torrents/files').query({ hash: id }).get().json() as Promise<TorrentFile[]>,
+  renameFile: (id: string, oldPath: string, newPath: string) =>
+    http.url('/torrents/renameFile').formData({ hash: id, oldPath, newPath }).post().text(),
+  rename: (id: string, name: string) => http.url('/torrents/rename').formData({ hash: id, name }).post().text(),
   setPriority: (id: string, files: TorrentFile[], priority: number) =>
     http
       .url('/torrents/filePrio')

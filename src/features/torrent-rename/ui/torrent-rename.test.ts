@@ -1,0 +1,218 @@
+import { mainDataPollerStub, mockMainData } from '@test'
+import { fireEvent, render, waitFor } from '@testing-library/vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MainDataPollerKey, maindata } from '@/entities/torrents'
+import { api, type TorrentFile } from '@/shared/api'
+import TorrentRename from './torrent-rename.vue'
+
+const file = (index: number, name: string): TorrentFile => ({
+  index,
+  name,
+  priority: 1,
+  progress: 1,
+  size: 100,
+})
+
+const filesSpy = vi.spyOn(api.torrent, 'files')
+const pauseSpy = vi.spyOn(api.torrent, 'pause')
+const resumeSpy = vi.spyOn(api.torrent, 'resume')
+const renameFileSpy = vi.spyOn(api.torrent, 'renameFile')
+const renameSpy = vi.spyOn(api.torrent, 'rename')
+
+const poller = { ...mainDataPollerStub, refresh: vi.fn() }
+
+const renderRename = async (
+  files: TorrentFile[],
+  torrent: { name?: string; state?: 'downloading' | 'pausedUP' } = {},
+) => {
+  filesSpy.mockResolvedValue(files)
+  maindata.value = null
+  mockMainData({
+    torrents: {
+      abc: {
+        name: torrent.name ?? 'the.show.2024.S02.1080p.WEB-DL',
+        state: torrent.state ?? 'pausedUP',
+      },
+    },
+  })
+
+  const utils = render(TorrentRename, {
+    props: { id: 'abc' },
+    global: {
+      provide: { [MainDataPollerKey as symbol]: poller },
+    },
+  })
+
+  await waitFor(() => expect(utils.getByText(files[0].name)).toBeTruthy())
+
+  return utils
+}
+
+describe('TorrentRename', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    filesSpy.mockReset()
+    pauseSpy.mockReset().mockResolvedValue('')
+    resumeSpy.mockReset().mockResolvedValue('')
+    renameFileSpy.mockReset().mockResolvedValue('')
+    renameSpy.mockReset().mockResolvedValue('')
+  })
+
+  const episodeFiles = () => [
+    file(0, 'Old/Season 2/01.mkv'),
+    file(1, 'Old/Season 2/01.en.srt'),
+    file(2, 'Old/Season 2/02.mkv'),
+    file(3, 'Old/Season 2/info.nfo'),
+    file(4, 'Old/Season 2/sample.mkv'),
+  ]
+
+  it('prefills from the torrent name, preselects videos, and previews in-place names', async () => {
+    // arrange & act
+    const { getByLabelText, getByText, queryByText } = await renderRename(episodeFiles())
+
+    // assert
+    expect((getByLabelText('Series') as HTMLInputElement).value).toBe('The Show')
+    expect((getByLabelText('Year') as HTMLInputElement).value).toBe('2024')
+    expect((getByLabelText('Year') as HTMLInputElement).disabled).toBe(true)
+    expect((getByLabelText('Season number') as HTMLInputElement).value).toBe('2')
+    expect((getByLabelText('Start episode') as HTMLInputElement).value).toBe('1')
+
+    expect((getByLabelText('Select Old/Season 2/01.mkv') as HTMLInputElement).checked).toBe(true)
+    expect((getByLabelText('Select Old/Season 2/02.mkv') as HTMLInputElement).checked).toBe(true)
+    expect((getByLabelText('Select Old/Season 2/sample.mkv') as HTMLInputElement).checked).toBe(false)
+    expect((getByLabelText('Select Old/Season 2/01.en.srt') as HTMLInputElement).checked).toBe(false)
+    expect((getByLabelText('Select Old/Season 2/01.en.srt') as HTMLInputElement).disabled).toBe(false)
+    expect((getByLabelText('Select Old/Season 2/info.nfo') as HTMLInputElement).disabled).toBe(true)
+
+    expect(getByText('Old/Season 2/S02E01.mkv')).toBeTruthy()
+    expect(getByText('Old/Season 2/S02E02.mkv')).toBeTruthy()
+    expect(queryByText('Old/Season 2/S02E01.en.srt')).toBeFalsy()
+    expect((getByText('Apply') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('builds the folder path from checked Title, Season, and Year options', async () => {
+    // arrange
+    const { getByLabelText, getByText, queryByText } = await renderRename(episodeFiles())
+
+    // act
+    await fireEvent.update(getByLabelText('Series'), 'The Show: Part 2')
+    await fireEvent.click(getByLabelText('Title'))
+    await fireEvent.click(getByLabelText('Season folder'))
+    await fireEvent.click(getByLabelText('Include year'))
+
+    // assert
+    expect((getByLabelText('Include year') as HTMLInputElement).disabled).toBe(false)
+    expect(getByText('The Show - Part 2 (2024)/Season 02/S02E01.mkv')).toBeTruthy()
+
+    // act
+    await fireEvent.click(getByLabelText('Title'))
+
+    // assert
+    expect((getByLabelText('Include year') as HTMLInputElement).disabled).toBe(true)
+    expect((getByLabelText('Include year') as HTMLInputElement).checked).toBe(false)
+    expect(getByText('Season 02/S02E01.mkv')).toBeTruthy()
+    expect(queryByText('The Show - Part 2 (2024)/Season 02/S02E01.mkv')).toBeFalsy()
+  })
+
+  it('lets subtitles be opted in, follows the video, and unchecks when the video is unchecked', async () => {
+    // arrange
+    const { getByLabelText, getByText, queryByText } = await renderRename(episodeFiles())
+
+    // act
+    await fireEvent.click(getByLabelText('Select Old/Season 2/01.en.srt'))
+
+    // assert
+    expect((getByLabelText('Select Old/Season 2/01.en.srt') as HTMLInputElement).checked).toBe(true)
+    expect(getByText('Old/Season 2/S02E01.en.srt')).toBeTruthy()
+
+    // act
+    await fireEvent.click(getByLabelText('Select Old/Season 2/01.mkv'))
+
+    // assert
+    expect((getByLabelText('Select Old/Season 2/01.en.srt') as HTMLInputElement).checked).toBe(false)
+    expect((getByLabelText('Select Old/Season 2/01.en.srt') as HTMLInputElement).disabled).toBe(true)
+    expect(queryByText('Old/Season 2/S02E01.en.srt')).toBeFalsy()
+  })
+
+  it('resets manual row edits whenever a top field changes', async () => {
+    // arrange
+    const { getByLabelText, getByText } = await renderRename(episodeFiles())
+    const episodeInput = getByLabelText('Old/Season 2/01.mkv episode')
+    expect((episodeInput as HTMLInputElement).value).toBe('1')
+
+    // act
+    await fireEvent.update(episodeInput, '7')
+
+    // assert
+    expect(getByText('Old/Season 2/S02E07.mkv')).toBeTruthy()
+
+    // act
+    await fireEvent.update(getByLabelText('Series'), 'Other Show')
+
+    // assert
+    expect((getByLabelText('Old/Season 2/01.mkv episode') as HTMLInputElement).value).toBe('1')
+    expect(getByText('Old/Season 2/S02E01.mkv')).toBeTruthy()
+  })
+
+  it('blocks Apply on duplicate targets', async () => {
+    // arrange & act
+    const { getAllByText, queryByText } = await renderRename([file(0, 'Old/01.mkv'), file(1, 'Old/01 - copy.mkv')])
+
+    // assert
+    expect(getAllByText('Duplicate target path')).toHaveLength(2)
+    expect(queryByText('Apply')?.getAttribute('disabled')).not.toBeNull()
+  })
+
+  it('pauses an active torrent, renames files and torrent, resumes, refreshes, and summarizes', async () => {
+    // arrange
+    const { getByLabelText, getByRole, getAllByRole, getByText } = await renderRename(episodeFiles().slice(0, 3), {
+      state: 'downloading',
+    })
+
+    // act
+    await fireEvent.click(getByRole('button', { name: 'Apply' }))
+
+    // assert confirmation mentions pause/resume
+    expect(getByText(/paused during the rename and resumed afterward/)).toBeTruthy()
+
+    // act
+    await fireEvent.click(getAllByRole('button', { name: 'Apply' }).at(-1) as HTMLElement)
+
+    // assert
+    await waitFor(() => {
+      expect(renameSpy).toHaveBeenCalledWith('abc', 'The Show Season 2')
+    })
+    expect(pauseSpy).toHaveBeenCalledWith('abc')
+    expect(renameFileSpy).toHaveBeenCalledWith('abc', 'Old/Season 2/01.mkv', 'Old/Season 2/S02E01.mkv')
+    expect(renameFileSpy).toHaveBeenCalledWith('abc', 'Old/Season 2/02.mkv', 'Old/Season 2/S02E02.mkv')
+    expect(resumeSpy).toHaveBeenCalledWith('abc')
+    expect(poller.refresh).toHaveBeenCalled()
+    expect(getByText('Renamed 2 files.')).toBeTruthy()
+    expect(getByText('Torrent renamed to "The Show Season 2".')).toBeTruthy()
+    expect(getByLabelText('Select Old/Season 2/01.mkv')).toBeTruthy()
+  })
+
+  it('reports partial failures in the summary and still renames the torrent', async () => {
+    // arrange
+    renameFileSpy.mockImplementation(async (_id: string, oldPath: string) => {
+      if (oldPath === 'Old/Season 2/01.mkv') {
+        throw new Error('denied')
+      }
+
+      return ''
+    })
+    const { getByRole, getAllByRole, getByText } = await renderRename(episodeFiles().slice(0, 3))
+
+    // act
+    await fireEvent.click(getByRole('button', { name: 'Apply' }))
+    await fireEvent.click(getAllByRole('button', { name: 'Apply' }).at(-1) as HTMLElement)
+
+    // assert
+    await waitFor(() => {
+      expect(getByText('Failed to rename Old/Season 2/01.mkv: denied')).toBeTruthy()
+    })
+    expect(getByText('Renamed 1 file.')).toBeTruthy()
+    expect(getByText('Torrent renamed to "The Show Season 2".')).toBeTruthy()
+    expect(renameSpy).toHaveBeenCalledTimes(1)
+  })
+})

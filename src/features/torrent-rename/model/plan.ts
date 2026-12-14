@@ -1,0 +1,518 @@
+import type { TorrentFile } from '@/shared/api'
+import {
+  classifyFile,
+  type FileKind,
+  formatEpisode,
+  formatSeasonFolder,
+  getDir,
+  getStem,
+  isExtraOrSample,
+  naturalCompare,
+  parseEpisodeFromFilename,
+  parseTorrentName,
+  sanitizeSegment,
+  splitFilePath,
+} from './naming'
+
+export interface RenameSettings {
+  series: string
+  year: string
+  includeTitle: boolean
+  includeSeason: boolean
+  includeYear: boolean
+  season: string
+  startEpisode: string
+}
+
+export interface RowOverride {
+  season: string
+  episode: string
+}
+
+export interface RenameChange {
+  index: number
+  oldPath: string
+  newPath: string
+}
+
+export interface RenameRow {
+  index: number
+  path: string
+  kind: FileKind
+  selectable: boolean
+  selected: boolean
+  season: number | null
+  episode: number | null
+  manual: boolean
+  targetPath: string | null
+  matchedVideoIndex: number | null
+  errors: string[]
+}
+
+export interface RenamePlan {
+  rows: RenameRow[]
+  changes: RenameChange[]
+  errors: string[]
+  torrentName: string | null
+  torrentNameChanged: boolean
+  canApply: boolean
+}
+
+export interface ResolveRenamePlanParams {
+  files: TorrentFile[]
+  selected: ReadonlySet<number>
+  overrides: ReadonlyMap<number, RowOverride>
+  settings: RenameSettings
+  currentTorrentName: string
+}
+
+export interface SidecarVideo {
+  index: number
+  path: string
+}
+
+export interface SidecarMatch {
+  videoIndex: number
+  suffix: string
+}
+
+interface VideoResolution {
+  season: number | null
+  episode: number | null
+  manual: boolean
+  errors: string[]
+}
+
+const parseInteger = (value: string) => {
+  const trimmed = value.trim()
+
+  if (!/^\d+$/.test(trimmed)) {
+    return null
+  }
+
+  const number = Number(trimmed)
+  return Number.isSafeInteger(number) ? number : null
+}
+
+export const defaultSettings = (torrentName: string): RenameSettings => {
+  const parsed = parseTorrentName(torrentName)
+
+  return {
+    series: parsed.series,
+    year: parsed.year,
+    includeTitle: false,
+    includeSeason: false,
+    includeYear: false,
+    season: String(parsed.season),
+    startEpisode: '1',
+  }
+}
+
+export const preselectVideos = (files: TorrentFile[]) =>
+  new Set(
+    files
+      .filter((file) => classifyFile(file.name) === 'video' && !isExtraOrSample(file.name))
+      .map((file) => file.index),
+  )
+
+export const matchSidecar = (sidecarPath: string, selectedVideos: SidecarVideo[]): SidecarMatch | null => {
+  const sidecar = splitFilePath(sidecarPath)
+
+  const candidates = selectedVideos
+    .map((video) => ({ ...video, split: splitFilePath(video.path) }))
+    .filter((video) => sidecar.stem === video.split.stem || sidecar.stem.startsWith(`${video.split.stem}.`))
+
+  if (candidates.length === 0) {
+    return null
+  }
+
+  const sameDir = candidates.filter((video) => video.split.dir === sidecar.dir)
+  const pool = sameDir.length > 0 ? sameDir : candidates
+  const longestStem = Math.max(...pool.map((video) => video.split.stem.length))
+  const longest = pool.filter((video) => video.split.stem.length === longestStem)
+
+  if (longest.length !== 1) {
+    return null
+  }
+
+  const [match] = longest
+  return { videoIndex: match.index, suffix: sidecar.stem.slice(match.split.stem.length) }
+}
+
+export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<number>) => {
+  const infos = files.map((file) => ({ index: file.index, path: file.name, kind: classifyFile(file.name) }))
+  const byIndex = new Map(infos.map((info) => [info.index, info]))
+  const selectedVideos = [...selected]
+    .map((index) => byIndex.get(index))
+    .filter((info): info is (typeof infos)[number] & { kind: 'video' } => info?.kind === 'video')
+    .map(({ index, path }) => ({ index, path }))
+
+  const normalized = new Set<number>()
+
+  for (const index of selected) {
+    const info = byIndex.get(index)
+
+    if (!info) {
+      continue
+    }
+
+    if (info.kind === 'video') {
+      normalized.add(index)
+    } else if (info.kind === 'sidecar' && matchSidecar(info.path, selectedVideos)) {
+      normalized.add(index)
+    }
+  }
+
+  return normalized
+}
+
+export const resolveRenamePlan = ({
+  files,
+  selected,
+  overrides,
+  settings,
+  currentTorrentName,
+}: ResolveRenamePlanParams): RenamePlan => {
+  const normalizedSelection = normalizeSelection(files, selected)
+  const errors: string[] = []
+
+  const series = sanitizeSegment(settings.series)
+  if (!series) {
+    errors.push('Series is required')
+  }
+
+  const seasonValue = parseInteger(settings.season)
+  if (seasonValue === null) {
+    errors.push('Season must be a non-negative whole number')
+  }
+
+  const startEpisode = parseInteger(settings.startEpisode)
+  if (startEpisode === null) {
+    errors.push('Start episode must be a non-negative whole number')
+  }
+
+  const includeTitle = settings.includeTitle
+  const includeSeason = settings.includeSeason
+  const includeYear = includeTitle && settings.includeYear
+  const year = settings.year.trim()
+
+  if (includeYear && !/^\d{4}$/.test(year)) {
+    errors.push('Year must be 4 digits')
+  }
+
+  const infos = files.map((file) => ({
+    index: file.index,
+    path: file.name,
+    ...splitFilePath(file.name),
+    kind: classifyFile(file.name),
+  }))
+  const ordered = [...infos].sort((a, b) => naturalCompare(a.dir, b.dir) || naturalCompare(a.base, b.base))
+
+  const selectedVideos = ordered.filter((info) => info.kind === 'video' && normalizedSelection.has(info.index))
+  const selectedVideoIndexes = new Set(selectedVideos.map((info) => info.index))
+
+  const videoResolutions = new Map<number, VideoResolution>()
+  const usedBySeason = new Map<number, Set<number>>()
+  const fallbackVideos: typeof ordered = []
+
+  const addUsed = (season: number, episode: number) => {
+    const used = usedBySeason.get(season) ?? new Set<number>()
+    used.add(episode)
+    usedBySeason.set(season, used)
+  }
+
+  for (const info of ordered.filter((item) => item.kind === 'video')) {
+    const isSelected = selectedVideoIndexes.has(info.index)
+    const override = overrides.get(info.index)
+
+    if (override) {
+      const overrideSeason = parseInteger(override.season)
+      const overrideEpisode = parseInteger(override.episode)
+      const rowErrors: string[] = []
+
+      if (overrideSeason === null) {
+        rowErrors.push('Season must be a non-negative whole number')
+      }
+
+      if (overrideEpisode === null) {
+        rowErrors.push('Episode must be a non-negative whole number')
+      }
+
+      videoResolutions.set(info.index, {
+        season: overrideSeason,
+        episode: overrideEpisode,
+        manual: true,
+        errors: rowErrors,
+      })
+
+      if (isSelected && overrideSeason !== null && overrideEpisode !== null) {
+        addUsed(overrideSeason, overrideEpisode)
+      }
+
+      continue
+    }
+
+    const parsed = parseEpisodeFromFilename(info.path)
+
+    if (parsed) {
+      const season = parsed.season ?? seasonValue
+
+      videoResolutions.set(info.index, {
+        season,
+        episode: parsed.episode,
+        manual: false,
+        errors: [],
+      })
+
+      if (isSelected && season !== null) {
+        addUsed(season, parsed.episode)
+      }
+    } else if (isSelected) {
+      fallbackVideos.push(info)
+    } else {
+      videoResolutions.set(info.index, {
+        season: seasonValue,
+        episode: null,
+        manual: false,
+        errors: [],
+      })
+    }
+  }
+
+  for (const info of fallbackVideos) {
+    if (seasonValue === null || startEpisode === null) {
+      videoResolutions.set(info.index, {
+        season: seasonValue,
+        episode: null,
+        manual: false,
+        errors: [],
+      })
+
+      continue
+    }
+
+    const used = usedBySeason.get(seasonValue) ?? new Set<number>()
+    let episode = startEpisode
+
+    while (used.has(episode)) {
+      episode++
+    }
+
+    used.add(episode)
+    usedBySeason.set(seasonValue, used)
+
+    videoResolutions.set(info.index, {
+      season: seasonValue,
+      episode,
+      manual: false,
+      errors: [],
+    })
+  }
+
+  const buildTargetDir = (originalDir: string, effectiveSeason: number | null) => {
+    if (!includeTitle && !includeSeason) {
+      return originalDir
+    }
+
+    const segments: string[] = []
+
+    if (includeTitle) {
+      if (!series) {
+        return null
+      }
+
+      if (includeYear) {
+        if (!/^\d{4}$/.test(year)) {
+          return null
+        }
+
+        segments.push(`${series} (${year})`)
+      } else {
+        segments.push(series)
+      }
+    }
+
+    if (includeSeason) {
+      if (effectiveSeason === null) {
+        return null
+      }
+
+      segments.push(formatSeasonFolder(effectiveSeason))
+    }
+
+    return segments.join('/')
+  }
+
+  const buildVideoTarget = (info: (typeof ordered)[number], resolution: VideoResolution): string | null => {
+    if (resolution.season === null || resolution.episode === null) {
+      return null
+    }
+
+    const dir = buildTargetDir(info.dir, resolution.season)
+    if (dir === null) {
+      return null
+    }
+
+    const fileName = `${formatEpisode(resolution.season, resolution.episode)}${info.ext}`
+    return dir ? `${dir}/${fileName}` : fileName
+  }
+
+  const selectedVideoPaths = selectedVideos.map(({ index, path }) => ({ index, path }))
+  const videoTargets = new Map<number, string | null>()
+  const rowByIndex = new Map<number, RenameRow>()
+
+  for (const info of ordered) {
+    if (info.kind !== 'video') {
+      continue
+    }
+
+    const resolution = videoResolutions.get(info.index) as VideoResolution
+    const isSelected = selectedVideoIndexes.has(info.index)
+    const target = isSelected ? buildVideoTarget(info, resolution) : null
+
+    if (isSelected) {
+      videoTargets.set(info.index, target)
+    }
+
+    rowByIndex.set(info.index, {
+      index: info.index,
+      path: info.path,
+      kind: 'video',
+      selectable: true,
+      selected: isSelected,
+      season: resolution.season,
+      episode: resolution.episode,
+      manual: resolution.manual,
+      targetPath: target,
+      matchedVideoIndex: null,
+      errors: [...resolution.errors],
+    })
+  }
+
+  for (const info of ordered) {
+    if (info.kind === 'sidecar') {
+      const match = matchSidecar(info.path, selectedVideoPaths)
+      const isSelected = normalizedSelection.has(info.index)
+      const matchedResolution = match ? videoResolutions.get(match.videoIndex) : undefined
+      const matchedTarget = match ? videoTargets.get(match.videoIndex) : undefined
+      const rowErrors: string[] = []
+      let targetPath: string | null = null
+
+      if (isSelected) {
+        if (!matchedTarget) {
+          rowErrors.push('Matching video has no valid target')
+        } else {
+          const base = getStem(matchedTarget)
+          const dir = getDir(matchedTarget)
+          const fileName = `${base}${match?.suffix ?? ''}${info.ext}`
+          targetPath = dir ? `${dir}/${fileName}` : fileName
+        }
+      }
+
+      rowByIndex.set(info.index, {
+        index: info.index,
+        path: info.path,
+        kind: 'sidecar',
+        selectable: match !== null,
+        selected: isSelected,
+        season: matchedResolution?.season ?? null,
+        episode: matchedResolution?.episode ?? null,
+        manual: false,
+        targetPath: isSelected ? targetPath : null,
+        matchedVideoIndex: match?.videoIndex ?? null,
+        errors: rowErrors,
+      })
+
+      continue
+    }
+
+    if (info.kind === 'other') {
+      rowByIndex.set(info.index, {
+        index: info.index,
+        path: info.path,
+        kind: 'other',
+        selectable: false,
+        selected: false,
+        season: null,
+        episode: null,
+        manual: false,
+        targetPath: null,
+        matchedVideoIndex: null,
+        errors: [],
+      })
+    }
+  }
+
+  const rows = ordered.map((info) => rowByIndex.get(info.index) as RenameRow)
+  const selectedRows = rows.filter((row) => row.selected)
+  const currentPaths = new Map(files.map((file) => [file.name.toLowerCase(), file.index]))
+  const targetsByPath = new Map<string, RenameRow[]>()
+
+  for (const row of selectedRows) {
+    if (row.targetPath === null) {
+      continue
+    }
+
+    const key = row.targetPath.toLowerCase()
+    const matchingRows = targetsByPath.get(key) ?? []
+    matchingRows.push(row)
+    targetsByPath.set(key, matchingRows)
+
+    const owner = currentPaths.get(key)
+    if (owner !== undefined && owner !== row.index) {
+      row.errors.push('Target path already exists')
+    }
+  }
+
+  for (const matchingRows of targetsByPath.values()) {
+    if (matchingRows.length > 1) {
+      for (const row of matchingRows) {
+        row.errors.push('Duplicate target path')
+      }
+    }
+  }
+
+  const changes: RenameChange[] = []
+
+  for (const row of selectedRows) {
+    if (row.targetPath !== null && row.targetPath !== row.path) {
+      changes.push({ index: row.index, oldPath: row.path, newPath: row.targetPath })
+    }
+  }
+
+  let torrentName: string | null = null
+
+  if (series && selectedVideos.length > 0) {
+    const seasons = new Set<number>()
+    let unresolved = false
+
+    for (const info of selectedVideos) {
+      const resolution = videoResolutions.get(info.index) as VideoResolution
+
+      if (resolution.season === null) {
+        unresolved = true
+      } else {
+        seasons.add(resolution.season)
+      }
+    }
+
+    if (!unresolved && seasons.size === 1) {
+      torrentName = `${series} Season ${[...seasons][0]}`
+    } else {
+      torrentName = series
+    }
+  }
+
+  const torrentNameChanged = torrentName !== null && torrentName !== currentTorrentName
+  const hasRowErrors = rows.some((row) => row.selected && row.errors.length > 0)
+  const canApply = errors.length === 0 && !hasRowErrors && (changes.length > 0 || torrentNameChanged)
+
+  return {
+    rows,
+    changes,
+    errors,
+    torrentName,
+    torrentNameChanged,
+    canApply,
+  }
+}
