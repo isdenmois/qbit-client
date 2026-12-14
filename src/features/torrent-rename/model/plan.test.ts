@@ -44,8 +44,8 @@ const resolve = ({
   includeTitle?: boolean
   includeSeason?: boolean
   includeYear?: boolean
-  season?: string
-  startEpisode?: string
+  season?: string | number
+  startEpisode?: string | number
 }) =>
   resolveRenamePlan({
     files,
@@ -165,12 +165,12 @@ describe('resolveRenamePlan', () => {
     expect(plan.changes.map((change) => change.newPath)).toStrictEqual(['Old/S01E02.mkv', 'Old/S01E03.mkv'])
   })
 
-  it('uses an explicit season from the filename over the top Season field', () => {
+  it('applies the top Season field to rows parsed from the filename', () => {
     // arrange
-    const files = [file(0, 'Old/Show.S02E05.mkv')]
+    const files = [file(0, 'Old/Show.S01E05.mkv')]
 
     // act
-    const plan = resolve({ files, selected: [0], season: '1' })
+    const plan = resolve({ files, selected: [0], season: 2 })
 
     // assert
     expect(plan.rows[0]).toMatchObject({ season: 2, episode: 5 })

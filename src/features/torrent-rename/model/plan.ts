@@ -20,8 +20,8 @@ export interface RenameSettings {
   includeTitle: boolean
   includeSeason: boolean
   includeYear: boolean
-  season: string
-  startEpisode: string
+  season: string | number
+  startEpisode: string | number
 }
 
 export interface RowOverride {
@@ -83,8 +83,8 @@ interface VideoResolution {
   errors: string[]
 }
 
-const parseInteger = (value: string) => {
-  const trimmed = value.trim()
+const parseInteger = (value: string | number) => {
+  const trimmed = String(value).trim()
 
   if (!/^\d+$/.test(trimmed)) {
     return null
@@ -255,17 +255,15 @@ export const resolveRenamePlan = ({
     const parsed = parseEpisodeFromFilename(info.path)
 
     if (parsed) {
-      const season = parsed.season ?? seasonValue
-
       videoResolutions.set(info.index, {
-        season,
+        season: seasonValue,
         episode: parsed.episode,
         manual: false,
         errors: [],
       })
 
-      if (isSelected && season !== null) {
-        addUsed(season, parsed.episode)
+      if (isSelected && seasonValue !== null) {
+        addUsed(seasonValue, parsed.episode)
       }
     } else if (isSelected) {
       fallbackVideos.push(info)

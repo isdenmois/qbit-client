@@ -134,6 +134,20 @@ describe('TorrentRename', () => {
     expect(queryByText('Old/Season 2/S02E01.en.srt')).toBeFalsy()
   })
 
+  it('applies the top Season field to episodes parsed from filenames', async () => {
+    // arrange
+    const { getByLabelText, getByText } = await renderRename([file(0, 'Old/Show.S01E01.mkv')], {
+      name: 'Show.S01.1080p',
+    })
+    expect(getByText('Old/S01E01.mkv')).toBeTruthy()
+
+    // act
+    await fireEvent.update(getByLabelText('Season number'), '2')
+
+    // assert
+    expect(getByText('Old/S02E01.mkv')).toBeTruthy()
+  })
+
   it('resets manual row edits whenever a top field changes', async () => {
     // arrange
     const { getByLabelText, getByText } = await renderRename(episodeFiles())
