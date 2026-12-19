@@ -25,7 +25,9 @@ const goBack = () => {
         <Icon :icon="icons.cross" />
       </button>
 
-      <slot name="panel" />
+      <div class="panel-nav">
+        <slot name="panel" />
+      </div>
     </div>
 
     <slot :go-back="goBack" />
@@ -63,10 +65,22 @@ button {
   grid-template-areas: 'panel .';
 }
 
+.panel-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .panel-nav {
+    flex-direction: column;
+  }
+}
+
 @screen lt-sm {
   .modal {
     grid-template-rows: 1fr auto;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       '.'
       'panel';
@@ -74,6 +88,13 @@ button {
 
   .panel {
     padding-bottom: var(--safe-bottom);
+  }
+
+  .panel-nav {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
 }
 </style>

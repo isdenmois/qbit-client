@@ -2,7 +2,7 @@
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import { isPaused, MainDataPollerKey, maindata, pauseTorrent, resumeTorrent } from '@/entities/torrents'
 import { api, type TorrentFile } from '@/shared/api'
-import { ConfirmDialog, Loading, ModalContent, showToast } from '@/shared/ui'
+import { ConfirmDialog, Icon, icons, Loading, ModalContent, showToast } from '@/shared/ui'
 import {
   defaultSettings,
   executeRenamePlan,
@@ -143,6 +143,8 @@ const wasPaused = computed(() => (torrent.value ? isPaused(torrent.value) : true
 
 const selectedCount = computed(() => plan.value.rows.filter((row) => row.selected).length)
 
+const issueCount = computed(() => plan.value.rows.filter((row) => row.selected && row.errors.length > 0).length)
+
 const confirmMessage = computed(() => {
   const parts: string[] = []
   const changes = plan.value.changes.length
@@ -265,7 +267,16 @@ const apply = async () => {
   <ModalContent :title="currentName || title || 'Rename'">
     <Loading v-if="loading" class="loading" />
 
-    <div v-else-if="loadError" class="load-error">{{ loadError }}</div>
+    <div v-else-if="loadError" class="load-error">
+      <p>{{ loadError }}</p>
+      <button class="secondary retry" @click="loadFiles">Try again</button>
+    </div>
+
+    <div v-else-if="plan.rows.length === 0" class="empty">
+      <span class="empty-icon"><Icon :icon="icons.file" :size="40" /></span>
+      <p class="empty-title">No files in this torrent.</p>
+      <p class="empty-hint">There's nothing to rename yet.</p>
+    </div>
 
     <form v-else class="rename-form flex flex-col gap-4" @submit.prevent>
       <section v-if="summary" class="summary" :class="summaryClass" aria-label="Rename result">
@@ -299,6 +310,11 @@ const apply = async () => {
         </template>
       </section>
 
+      <p class="intro">
+        These files will be renamed to a clean series layout. Set the series, season, and folders below, and check the
+        preview of each new path before you apply.
+      </p>
+
       <div class="fields">
         <label class="field">
           <span>Series</span>
@@ -313,6 +329,7 @@ const apply = async () => {
             inputmode="numeric"
             aria-label="Year"
             placeholder="2024"
+            title="Shown as (YYYY) in the series folder"
             :disabled="!settings.includeTitle"
           >
         </label>
@@ -370,7 +387,12 @@ const apply = async () => {
 
           <tbody v-for="group in groups" :key="group.dir || '/'">
             <tr class="group-row">
-              <td colspan="5">{{ group.dir || '/' }}</td>
+              <td colspan="5">
+                <span class="group-dir">
+                  <Icon :icon="icons.folder" :size="14" />
+                  {{ group.dir || '/' }}
+                </span>
+              </td>
             </tr>
 
             <tr
@@ -436,8 +458,14 @@ const apply = async () => {
     </form>
 
     <template #bottom>
-      <div v-if="!loading && !loadError" class="bottom flex items-center justify-between gap-4 px-4 md:px-8 py-2">
-        <span class="selection-info">{{ selectedCount }} selected · {{ plan.changes.length }} changes</span>
+      <div
+        v-if="!loading && !loadError && plan.rows.length > 0"
+        class="bottom flex items-center justify-between gap-4 px-4 md:px-8 py-2"
+      >
+        <span class="selection-info">
+          {{ selectedCount }} selected · {{ plan.changes.length }} changes
+          <span v-if="issueCount > 0" class="issues">· {{ issueCount }} to fix</span>
+        </span>
         <button :disabled="!plan.canApply || applying" @click="showConfirm = true">
           {{ applying ? 'Renaming…' : 'Apply' }}
         </button>
@@ -452,7 +480,47 @@ const apply = async () => {
 }
 
 .load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
   color: var(--error);
+}
+
+.retry {
+  padding: 0.5rem 1rem;
+  font-size: 14px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+}
+
+.empty-icon {
+  display: inline-flex;
+  color: var(--success);
+}
+
+.empty-title {
+  color: var(--primary);
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.empty-hint {
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.intro {
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .fields {
@@ -542,10 +610,29 @@ const apply = async () => {
   vertical-align: top;
 }
 
+.rename-table tr.selected {
+  background-color: color-mix(in srgb, var(--selected) 10%, transparent);
+}
+
+.rename-table tr.selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--selected);
+}
+
 .group-row td {
   padding-top: 0.75rem;
   color: var(--selected);
   word-break: break-word;
+}
+
+.group-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: bold;
+}
+
+.group-dir svg {
+  color: var(--secondary);
 }
 
 .original,
@@ -568,11 +655,15 @@ const apply = async () => {
 
 tr.muted {
   color: var(--secondary);
-  opacity: 0.6;
 }
 
 tr.muted input[type='checkbox'] {
   cursor: not-allowed;
+}
+
+.rename-form input:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
 }
 
 .summary {
@@ -603,5 +694,72 @@ tr.muted input[type='checkbox'] {
 .selection-info {
   color: var(--secondary);
   font-size: 14px;
+}
+
+.issues {
+  color: var(--error);
+}
+
+/* Stack each file into a card: name + S/E on one line, the new path on its own
+   full-width line so the preview is visible without horizontal scrolling. */
+@media (max-width: 639px) {
+  .rename-table thead {
+    display: none;
+  }
+
+  .rename-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.375rem 0.5rem;
+    padding: 0.5rem 0.25rem;
+  }
+
+  .rename-table tr:not(.group-row) {
+    border-bottom: 1px solid var(--card);
+  }
+
+  .rename-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .rename-table .group-row {
+    display: block;
+    padding: 0.75rem 0.25rem 0.25rem;
+  }
+
+  .rename-table .original,
+  .rename-table .target {
+    min-width: 0;
+  }
+
+  .rename-table td.target {
+    grid-column: 1 / -1;
+  }
+
+  .rename-table tr:not(.group-row) td:nth-child(3)::before {
+    content: 'S';
+    margin-right: 0.375rem;
+    color: var(--secondary);
+  }
+
+  .rename-table tr:not(.group-row) td:nth-child(4)::before {
+    content: 'E';
+    margin-right: 0.375rem;
+    color: var(--secondary);
+  }
+
+  .rename-table tr.selected td:first-child {
+    box-shadow: none;
+  }
+
+  .rename-table tr.selected {
+    box-shadow: inset 3px 0 0 var(--selected);
+  }
+
+  .number {
+    width: 4rem;
+  }
 }
 </style>

@@ -2,7 +2,7 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { MainDataPollerKey, maindata } from '@/entities/torrents'
 import { api, type TorrentFile } from '@/shared/api'
-import { ConfirmDialog, Loading, ModalContent, showToast } from '@/shared/ui'
+import { ConfirmDialog, Icon, icons, Loading, ModalContent, showToast } from '@/shared/ui'
 import {
   createSubtitleFormState,
   executeSubtitlePlan,
@@ -70,6 +70,12 @@ const plan = computed(() =>
 )
 
 const selectedCount = computed(() => plan.value.rows.filter((row) => row.selected).length)
+
+const issueCount = computed(
+  () =>
+    plan.value.rows.filter((row) => row.selected && row.errors.length > 0).length +
+    plan.value.collisionFolders.filter((folder) => folder.errors.length > 0).length,
+)
 
 const confirmMessage = computed(() => {
   const subtitleCount = plan.value.changes.length
@@ -203,11 +209,7 @@ const apply = async () => {
   <ModalContent :title="currentName || title || 'Subtitles'">
     <Loading v-if="loading" class="loading" />
 
-    <div v-else-if="loadError" class="load-error">{{ loadError }}</div>
-
-    <p v-else-if="plan.rows.length === 0" class="empty">No misplaced subtitles found.</p>
-
-    <form v-else class="subtitles-form flex flex-col gap-4" @submit.prevent>
+    <div v-else class="flex flex-col gap-4">
       <section v-if="summary" class="summary" :class="summaryClass" aria-label="Move result">
         <h3>Move result</h3>
 
@@ -245,125 +247,156 @@ const apply = async () => {
         </p>
       </section>
 
-      <section v-for="group in plan.groups" :key="group.dir" class="group" :aria-label="group.dir || '/'">
-        <div class="group-head">
-          <h3>{{ group.dir || '/' }}</h3>
+      <div v-if="loadError" class="load-error">
+        <p>{{ loadError }}</p>
+        <button class="secondary retry" @click="loadFiles">Try again</button>
+      </div>
+
+      <div v-else-if="plan.rows.length === 0" class="empty">
+        <span class="empty-icon"><Icon :icon="icons.documentCheck" :size="40" /></span>
+        <p class="empty-title">No misplaced subtitles found.</p>
+        <p class="empty-hint">Every subtitle already sits next to a video.</p>
+      </div>
+
+      <form v-else class="subtitles-form flex flex-col gap-4" @submit.prevent>
+        <p class="intro">
+          These subtitles aren't in a folder with their video. Choose the video and language for each — Move places the
+          file next to it.
+        </p>
+
+        <section v-for="group in plan.groups" :key="group.dir" class="group" :aria-label="group.dir || '/'">
+          <div class="group-head">
+            <h3>
+              <span class="group-icon"><Icon :icon="icons.folder" :size="16" /></span>
+              <span class="group-dir">{{ group.dir || '/' }}</span>
+            </h3>
+
+            <label class="folder-language">
+              <span>Folder language</span>
+              <input
+                type="text"
+                :value="group.folderLanguage"
+                :aria-label="`Language for ${group.dir || '/'}`"
+                placeholder="und"
+                title="Default language for subtitles in this folder"
+                @input="setFolderLanguage(group.dir, ($event.target as HTMLInputElement).value)"
+              >
+            </label>
+          </div>
+
+          <div class="table-wrap">
+            <table class="subtitle-table">
+              <thead>
+                <tr>
+                  <th aria-label="Select" />
+                  <th>Subtitle</th>
+                  <th>Video</th>
+                  <th>Language</th>
+                  <th>Moves to</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                <tr
+                  v-for="row in group.rows"
+                  :key="row.key"
+                  :class="{ selected: row.selected, muted: !row.selectable }"
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      :checked="row.selected"
+                      :disabled="!row.selectable"
+                      :aria-label="`Select ${row.paths[0]}`"
+                      @change="toggleRow(row)"
+                    >
+                  </td>
+
+                  <td class="original">
+                    <div v-for="path in row.paths" :key="path">{{ path }}</div>
+                  </td>
+
+                  <td>
+                    <select
+                      :class="{ 'needs-video': !row.selectable }"
+                      :value="row.videoIndex === null ? '' : String(row.videoIndex)"
+                      :aria-label="`Video for ${row.paths[0]}`"
+                      @change="setVideo(row, $event)"
+                    >
+                      <option value="" disabled>Choose video…</option>
+                      <option v-for="video in videosForRow(row)" :key="video.index" :value="String(video.index)">
+                        {{ video.path }}
+                      </option>
+                    </select>
+                  </td>
+
+                  <td>
+                    <input
+                      class="language"
+                      type="text"
+                      :value="row.languageOverride ?? ''"
+                      :placeholder="group.folderLanguage.trim() || 'und'"
+                      :aria-label="`Language for ${row.paths[0]}`"
+                      @input="setRowLanguage(row, ($event.target as HTMLInputElement).value)"
+                    >
+                  </td>
+
+                  <td class="target">
+                    <template v-if="row.targetPaths.length > 0">
+                      <div v-for="path in row.targetPaths" :key="path">{{ path }}</div>
+                    </template>
+                    <span v-else class="target-empty">—</span>
+
+                    <div v-if="row.errors.length > 0" class="row-errors" role="alert">
+                      <div v-for="error in row.errors" :key="error">{{ error }}</div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section
+          v-for="collision in plan.collisionFolders"
+          :key="collision.dir"
+          class="collision"
+          :aria-label="`Existing subtitles in ${collision.dir || '/'}`"
+        >
+          <h3>Existing subtitles in {{ collision.dir || '/' }}</h3>
+          <p class="collision-hint">Moved into a subfolder so the new files fit next to the video.</p>
 
           <label class="folder-language">
-            <span>Language</span>
+            <span>Move existing subtitles to folder</span>
             <input
               type="text"
-              :value="group.folderLanguage"
-              :aria-label="`Language for ${group.dir || '/'}`"
-              placeholder="und"
-              @input="setFolderLanguage(group.dir, ($event.target as HTMLInputElement).value)"
+              :value="collision.folder"
+              :aria-label="`Folder for existing subtitles in ${collision.dir || '/'}`"
+              :placeholder="collision.suggested"
+              @input="setAsideFolder(collision.dir, ($event.target as HTMLInputElement).value)"
             >
           </label>
-        </div>
 
-        <div class="table-wrap">
-          <table class="subtitle-table">
-            <thead>
-              <tr>
-                <th aria-label="Select" />
-                <th>Subtitle</th>
-                <th>Video</th>
-                <th>Language</th>
-                <th>Target</th>
-              </tr>
-            </thead>
+          <ul class="collision-list">
+            <li v-for="move in collision.moves" :key="move.oldPath">{{ move.oldPath }} → {{ move.newPath }}</li>
+          </ul>
 
-            <tbody>
-              <tr v-for="row in group.rows" :key="row.key" :class="{ selected: row.selected, muted: !row.selectable }">
-                <td>
-                  <input
-                    type="checkbox"
-                    :checked="row.selected"
-                    :disabled="!row.selectable"
-                    :aria-label="`Select ${row.paths[0]}`"
-                    @change="toggleRow(row)"
-                  >
-                </td>
-
-                <td class="original">
-                  <div v-for="path in row.paths" :key="path">{{ path }}</div>
-                </td>
-
-                <td>
-                  <select
-                    :value="row.videoIndex === null ? '' : String(row.videoIndex)"
-                    :aria-label="`Video for ${row.paths[0]}`"
-                    @change="setVideo(row, $event)"
-                  >
-                    <option value="" disabled>Choose video…</option>
-                    <option v-for="video in videosForRow(row)" :key="video.index" :value="String(video.index)">
-                      {{ video.path }}
-                    </option>
-                  </select>
-                </td>
-
-                <td>
-                  <input
-                    class="language"
-                    type="text"
-                    :value="row.languageOverride ?? ''"
-                    :placeholder="group.folderLanguage.trim() || 'und'"
-                    :aria-label="`Language for ${row.paths[0]}`"
-                    @input="setRowLanguage(row, ($event.target as HTMLInputElement).value)"
-                  >
-                </td>
-
-                <td class="target">
-                  <template v-if="row.targetPaths.length > 0">
-                    <div v-for="path in row.targetPaths" :key="path">{{ path }}</div>
-                  </template>
-                  <span v-else>—</span>
-
-                  <div v-if="row.errors.length > 0" class="row-errors" role="alert">
-                    <div v-for="error in row.errors" :key="error">{{ error }}</div>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section
-        v-for="collision in plan.collisionFolders"
-        :key="collision.dir"
-        class="collision"
-        :aria-label="`Existing subtitles in ${collision.dir || '/'}`"
-      >
-        <h3>Existing subtitles in {{ collision.dir || '/' }}</h3>
-
-        <label class="folder-language">
-          <span>Move existing subtitles to folder</span>
-          <input
-            type="text"
-            :value="collision.folder"
-            :aria-label="`Folder for existing subtitles in ${collision.dir || '/'}`"
-            :placeholder="collision.suggested"
-            @input="setAsideFolder(collision.dir, ($event.target as HTMLInputElement).value)"
-          >
-        </label>
-
-        <ul class="collision-list">
-          <li v-for="move in collision.moves" :key="move.oldPath">{{ move.oldPath }} → {{ move.newPath }}</li>
-        </ul>
-
-        <ul v-if="collision.errors.length > 0" class="errors" role="alert">
-          <li v-for="error in collision.errors" :key="error">{{ error }}</li>
-        </ul>
-      </section>
-    </form>
+          <ul v-if="collision.errors.length > 0" class="errors" role="alert">
+            <li v-for="error in collision.errors" :key="error">{{ error }}</li>
+          </ul>
+        </section>
+      </form>
+    </div>
 
     <template #bottom>
       <div
         v-if="!loading && !loadError && plan.rows.length > 0"
         class="bottom flex items-center justify-between gap-4 px-4 md:px-8 py-2"
       >
-        <span class="selection-info">{{ selectedCount }} selected · {{ plan.changes.length }} changes</span>
+        <span class="selection-info">
+          {{ selectedCount }} selected · {{ plan.changes.length }} to move
+          <span v-if="issueCount > 0" class="issues">· {{ issueCount }} to fix</span>
+        </span>
         <button :disabled="!plan.canApply || applying" @click="showConfirm = true">
           {{ applying ? 'Moving…' : 'Move' }}
         </button>
@@ -378,11 +411,47 @@ const apply = async () => {
 }
 
 .load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
   color: var(--error);
 }
 
+.retry {
+  padding: 0.5rem 1rem;
+  font-size: 14px;
+}
+
 .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+}
+
+.empty-icon {
+  display: inline-flex;
+  color: var(--success);
+}
+
+.empty-title {
+  color: var(--primary);
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.empty-hint {
   color: var(--secondary);
+  font-size: 14px;
+}
+
+.intro {
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .group {
@@ -413,6 +482,14 @@ const apply = async () => {
   word-break: break-word;
 }
 
+.group-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.375rem;
+  color: var(--secondary);
+  vertical-align: middle;
+}
+
 .folder-language {
   display: flex;
   align-items: center;
@@ -428,6 +505,11 @@ const apply = async () => {
 .collision {
   border: 1px solid var(--card);
   padding: 0.75rem 1rem;
+}
+
+.collision-hint {
+  color: var(--secondary);
+  font-size: 14px;
 }
 
 .collision-list {
@@ -459,6 +541,14 @@ const apply = async () => {
   vertical-align: top;
 }
 
+.subtitle-table tr.selected {
+  background-color: color-mix(in srgb, var(--selected) 10%, transparent);
+}
+
+.subtitle-table tr.selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--selected);
+}
+
 .original,
 .target {
   word-break: break-word;
@@ -472,6 +562,10 @@ const apply = async () => {
   min-width: 14rem;
 }
 
+.target-empty {
+  color: var(--secondary);
+}
+
 .subtitle-table select {
   max-width: 14rem;
   min-width: 8rem;
@@ -481,6 +575,10 @@ const apply = async () => {
   padding: 0.35rem;
 }
 
+.subtitle-table select.needs-video {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--selected) 70%, transparent);
+}
+
 .language {
   width: 5rem;
   padding: 0.25rem 0.5rem;
@@ -488,11 +586,16 @@ const apply = async () => {
 
 tr.muted {
   color: var(--secondary);
-  opacity: 0.6;
 }
 
 tr.muted input[type='checkbox'] {
   cursor: not-allowed;
+}
+
+.subtitles-form input:focus-visible,
+.subtitles-form select:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
 }
 
 .row-errors,
@@ -534,5 +637,27 @@ tr.muted input[type='checkbox'] {
 .selection-info {
   color: var(--secondary);
   font-size: 14px;
+}
+
+.issues {
+  color: var(--error);
+}
+
+@media (max-width: 639px) {
+  .original {
+    min-width: 9rem;
+  }
+
+  .target {
+    min-width: 10rem;
+  }
+
+  .subtitle-table select {
+    min-width: 7rem;
+  }
+
+  .language {
+    width: 4.5rem;
+  }
 }
 </style>
