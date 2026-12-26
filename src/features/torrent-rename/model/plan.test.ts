@@ -237,6 +237,55 @@ describe('resolveRenamePlan', () => {
     expect(plan.cards.map((card) => card.videoIndex)).toStrictEqual([1, 2])
   })
 
+  it('numbers bracket-tagged episodes and fractional specials without shifting', () => {
+    // arrange
+    const files = [
+      file(0, 'NANA [DVDRip 1280x720 x264 FLAC]/NANA - 01 [DVDRip 1280x720 x264 FLAC].mkv'),
+      file(1, 'NANA [DVDRip 1280x720 x264 FLAC]/NANA - 11 [DVDRip 1280x720 x264 FLAC].mkv'),
+      file(2, 'NANA [DVDRip 1280x720 x264 FLAC]/NANA - 11.5 [DVDRip 1280x720 x264 FLAC].mkv'),
+      file(3, 'NANA [DVDRip 1280x720 x264 FLAC]/NANA - 12 [DVDRip 1280x720 x264 FLAC].mkv'),
+      file(4, 'NANA [DVDRip 1280x720 x264 FLAC]/NANA - 47 [DVDRip 1280x720 x264 FLAC].mkv'),
+      file(5, 'NANA [DVDRip 1280x720 x264 FLAC]/RUS Sound/[MCA]/NANA - 01 [DVDRip 1280x720 x264 FLAC].mka'),
+      file(6, 'NANA [DVDRip 1280x720 x264 FLAC]/RUS Subs/NANA - 01 [DVDRip 1280x720 x264 FLAC].ass'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({
+      files,
+      selected,
+      series: 'Nana',
+      includeTitle: true,
+      includeSeason: true,
+    })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/NANA - 01 [DVDRip 1280x720 x264 FLAC].mkv')?.targetPath).toBe(
+      'Nana/Season 01/S01E01.mkv',
+    )
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/NANA - 11 [DVDRip 1280x720 x264 FLAC].mkv')?.targetPath).toBe(
+      'Nana/Season 01/S01E11.mkv',
+    )
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/NANA - 11.5 [DVDRip 1280x720 x264 FLAC].mkv')?.targetPath).toBe(
+      'Nana/Season 01/S01E11.5.mkv',
+    )
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/NANA - 12 [DVDRip 1280x720 x264 FLAC].mkv')?.targetPath).toBe(
+      'Nana/Season 01/S01E12.mkv',
+    )
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/NANA - 47 [DVDRip 1280x720 x264 FLAC].mkv')?.targetPath).toBe(
+      'Nana/Season 01/S01E47.mkv',
+    )
+    expect(
+      row('NANA [DVDRip 1280x720 x264 FLAC]/RUS Sound/[MCA]/NANA - 01 [DVDRip 1280x720 x264 FLAC].mka')?.targetPath,
+    ).toBe('Nana/Season 01/RUS Sound/[MCA]/S01E01.mka')
+    expect(row('NANA [DVDRip 1280x720 x264 FLAC]/RUS Subs/NANA - 01 [DVDRip 1280x720 x264 FLAC].ass')?.targetPath).toBe(
+      'Nana/Season 01/RUS Subs/S01E01.ass',
+    )
+    expect(plan.canApply).toBe(true)
+  })
+
   it('groups each regular video with its uniquely matched sidecars into cards', () => {
     // arrange
     const files = [

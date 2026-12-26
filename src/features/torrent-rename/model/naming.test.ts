@@ -30,6 +30,15 @@ describe('parseEpisodeFromFilename', () => {
     expect(parseEpisodeFromFilename('Show - 03.mkv')).toStrictEqual({ episode: 3 })
   })
 
+  it('parses numbers before bracketed quality tags, including fractional specials', () => {
+    expect(parseEpisodeFromFilename('NANA - 01 [DVDRip 1280x720 x264 FLAC].mkv')).toStrictEqual({ episode: 1 })
+    expect(parseEpisodeFromFilename('NANA - 11.5 [DVDRip 1280x720 x264 FLAC].mkv')).toStrictEqual({
+      episode: 11.5,
+    })
+    expect(parseEpisodeFromFilename('NANA - 47 [DVDRip 1280x720 x264 FLAC].mkv')).toStrictEqual({ episode: 47 })
+    expect(parseEpisodeFromFilename('Show.01.[DVDRip].mkv')).toStrictEqual({ episode: 1 })
+  })
+
   it('ignores years, resolutions, codecs, and other quality tags', () => {
     expect(parseEpisodeFromFilename('Show.2024.1080p.x264.mkv')).toBeNull()
     expect(parseEpisodeFromFilename('720p.mkv')).toBeNull()
@@ -147,6 +156,8 @@ describe('formatting and ordering helpers', () => {
     expect(formatEpisode(1, 2)).toBe('S01E02')
     expect(formatEpisode(0, 12)).toBe('S00E12')
     expect(formatEpisode(100, 1)).toBe('S100E01')
+    expect(formatEpisode(1, 11.5)).toBe('S01E11.5')
+    expect(formatEpisode(1, 1.5)).toBe('S01E01.5')
     expect(formatSeasonFolder(2)).toBe('Season 02')
   })
 

@@ -104,6 +104,17 @@ const parseInteger = (value: string | number) => {
   return Number.isSafeInteger(number) ? number : null
 }
 
+const parseEpisodeNumber = (value: string | number) => {
+  const trimmed = String(value).trim()
+
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return null
+  }
+
+  const number = Number(trimmed)
+  return Number.isFinite(number) ? number : null
+}
+
 export const normalizeSidecarSuffix = (raw: string): string => {
   const cleaned = raw
     .trim()
@@ -313,12 +324,17 @@ export const resolveRenamePlan = ({
   }
 
   for (const info of ordered.filter((item) => item.kind === 'video')) {
+    if (isExtraOrSample(info.path)) {
+      videoResolutions.set(info.index, { season: null, episode: null, manual: false, errors: [] })
+      continue
+    }
+
     const isSelected = selectedVideoIndexes.has(info.index)
     const override = overrides.get(info.index)
 
     if (override) {
       const overrideSeason = parseInteger(override.season)
-      const overrideEpisode = parseInteger(override.episode)
+      const overrideEpisode = parseEpisodeNumber(override.episode)
       const rowErrors: string[] = []
 
       if (overrideSeason === null) {
@@ -326,7 +342,7 @@ export const resolveRenamePlan = ({
       }
 
       if (overrideEpisode === null) {
-        rowErrors.push('Episode must be a non-negative whole number')
+        rowErrors.push('Episode must be a non-negative number')
       }
 
       videoResolutions.set(info.index, {

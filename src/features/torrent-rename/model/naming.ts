@@ -16,6 +16,7 @@ export interface ParsedTorrentName {
 const SXXEYY_PATTERN = /(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?![0-9])/i
 const NXNN_PATTERN = /(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?![0-9])/i
 const EPISODE_PATTERN = /(?:^|[^a-z0-9])(?:episode|ep)[ ._-]*(\d{1,4})(?![0-9])/i
+const MIDDLE_NUMBER_PATTERN = /(?<![0-9])(\d{1,3})(?:\.(\d{1,2}))?(?=[\s._[-])/
 const LEADING_NUMBER_PATTERN = /^(\d{1,3})(?=$|[.\s_-])/
 const TRAILING_NUMBER_PATTERN = /(?:^|[.\s_-])(\d{1,3})$/
 
@@ -107,6 +108,12 @@ export const parseEpisodeFromFilename = (path: string): ParsedEpisode | null => 
     return withSeason(Number(episode[1]))
   }
 
+  const middle = MIDDLE_NUMBER_PATTERN.exec(stem)
+  if (middle) {
+    const episode = middle[2] ? Number(`${middle[1]}.${middle[2]}`) : Number(middle[1])
+    return withSeason(episode)
+  }
+
   const leading = LEADING_NUMBER_PATTERN.exec(stem)
   if (leading) {
     return withSeason(Number(leading[1]))
@@ -173,6 +180,11 @@ export const parseTorrentName = (name: string): ParsedTorrentName => {
 
 export const padNumber = (value: number) => String(value).padStart(2, '0')
 
-export const formatEpisode = (season: number, episode: number) => `S${padNumber(season)}E${padNumber(episode)}`
+export const formatEpisode = (season: number, episode: number) => {
+  const episodePart = Number.isInteger(episode)
+    ? padNumber(episode)
+    : `${padNumber(Math.trunc(episode))}.${String(episode).split('.')[1]}`
+  return `S${padNumber(season)}E${episodePart}`
+}
 
 export const formatSeasonFolder = (season: number) => `Season ${padNumber(season)}`
