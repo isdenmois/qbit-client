@@ -57,7 +57,7 @@ button {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(55rem, 100%);
+  width: min(100%, 80rem, max(55rem, 34vw));
   background-color: var(--background);
   display: grid;
   grid-template-columns: auto 1fr;

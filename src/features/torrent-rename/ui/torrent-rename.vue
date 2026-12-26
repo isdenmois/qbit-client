@@ -620,7 +620,7 @@ const apply = async () => {
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
   gap: 1rem;
 }
 
@@ -628,12 +628,14 @@ const apply = async () => {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
   color: var(--secondary);
   font-size: 14px;
 }
 
 .field input {
   width: 100%;
+  box-sizing: border-box;
 }
 
 .field input:disabled {
@@ -760,6 +762,7 @@ const apply = async () => {
 
 .suffix {
   width: 6rem;
+  box-sizing: border-box;
   padding: 0.25rem 0.5rem;
 }
 
@@ -778,6 +781,7 @@ const apply = async () => {
 
 .number {
   width: 4.5rem;
+  box-sizing: border-box;
   padding: 0.25rem 0.5rem;
 }
 
