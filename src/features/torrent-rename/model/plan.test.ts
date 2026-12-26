@@ -3,7 +3,7 @@ import type { TorrentFile } from '@/shared/api'
 import {
   defaultSettings,
   normalizeSelection,
-  preselectVideos,
+  preselectCards,
   type RenameSettings,
   type RowOverride,
   resolveRenamePlan,
@@ -67,8 +67,8 @@ describe('defaultSettings', () => {
     expect(defaults).toStrictEqual({
       series: 'The Show',
       year: '2024',
-      includeTitle: false,
-      includeSeason: false,
+      includeTitle: true,
+      includeSeason: true,
       includeYear: false,
       season: '2',
       startEpisode: '1',
@@ -76,23 +76,52 @@ describe('defaultSettings', () => {
   })
 })
 
-describe('preselectVideos', () => {
-  it('selects videos except samples/extras and leaves sidecars and other files unchecked', () => {
+describe('preselectCards', () => {
+  it('selects regular videos plus uniquely matched subtitle and audio sidecars', () => {
     // arrange
     const files = [
       file(0, 'Old/Season 1/01.mkv'),
       file(1, 'Old/Season 1/01.en.srt'),
-      file(2, 'Old/Season 1/info.nfo'),
-      file(3, 'Old/Season 1/sample.mkv'),
-      file(4, 'Old/Season 1/Extras/interview.mkv'),
-      file(5, 'Old/Season 1/02.MP4'),
+      file(2, 'Old/Season 1/01.mp3'),
+      file(3, 'Old/Season 1/info.nfo'),
+      file(4, 'Old/Season 1/sample.mkv'),
+      file(5, 'Old/Season 1/sample.en.srt'),
+      file(6, 'Old/Season 1/Extras/interview.mkv'),
+      file(7, 'Old/Season 1/Extras/interview.en.srt'),
+      file(8, 'Old/Season 1/02.MP4'),
+      file(9, 'Old/Season 1/02.en.srt'),
+      file(10, 'Old/Season 1/99.en.srt'),
+      file(11, 'S1/03.mkv'),
+      file(12, 'S2/03.mkv'),
+      file(13, 'Other/03.en.srt'),
     ]
 
     // act
-    const selected = preselectVideos(files)
+    const selected = preselectCards(files)
 
     // assert
-    expect([...selected]).toStrictEqual([0, 5])
+    expect([...selected]).toStrictEqual([0, 1, 2, 8, 9, 11, 12])
+  })
+
+  it('drops sidecars when their video is unselected and never keeps sample or extra videos', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/01.mkv'),
+      file(1, 'Old/01.en.srt'),
+      file(2, 'Old/sample.mkv'),
+      file(3, 'Old/sample.en.srt'),
+      file(4, 'Old/Extras/interview.mkv'),
+    ]
+
+    // act
+    const withVideo = normalizeSelection(files, new Set([0, 1]))
+    const withoutVideo = normalizeSelection(files, new Set([1]))
+    const samplesOnly = normalizeSelection(files, new Set([2, 3, 4]))
+
+    // assert
+    expect([...withVideo]).toStrictEqual([0, 1])
+    expect([...withoutVideo]).toStrictEqual([])
+    expect([...samplesOnly]).toStrictEqual([])
   })
 })
 
@@ -107,7 +136,7 @@ describe('resolveRenamePlan', () => {
       file(4, 'Old/Season 1/info.nfo'),
       file(5, 'Old/Season 1/sample.mkv'),
     ]
-    const selected = preselectVideos(files)
+    const selected = preselectCards(files)
 
     // act
     const plan = resolve({ files, selected })
@@ -126,14 +155,19 @@ describe('resolveRenamePlan', () => {
     expect(row('Old/Season 1/01.en.srt')).toMatchObject({
       kind: 'sidecar',
       selectable: true,
-      selected: false,
+      selected: true,
       season: 1,
       episode: 1,
-      targetPath: null,
+      targetPath: 'Old/Season 1/S01E01.en.srt',
     })
     expect(row('Old/Season 1/info.nfo')).toMatchObject({ selectable: false, targetPath: null })
-    expect(row('Old/Season 1/sample.mkv')).toMatchObject({ selectable: true, selected: false })
+    expect(row('Old/Season 1/sample.mkv')).toMatchObject({ selectable: false, selected: false })
     expect(plan.changes).toStrictEqual([
+      {
+        index: 3,
+        oldPath: 'Old/Season 1/01.en.srt',
+        newPath: 'Old/Season 1/S01E01.en.srt',
+      },
       {
         index: 0,
         oldPath: 'Old/Season 1/01.mkv',
@@ -153,6 +187,33 @@ describe('resolveRenamePlan', () => {
     expect(plan.torrentName).toBe('My Show Season 1')
     expect(plan.torrentNameChanged).toBe(true)
     expect(plan.canApply).toBe(true)
+  })
+
+  it('groups each regular video with its uniquely matched sidecars into cards', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/01.mkv'),
+      file(1, 'Old/01.en.srt'),
+      file(2, 'Old/rus/01.ru.srt'),
+      file(3, 'S2/02.mkv'),
+      file(4, 'S1/03.mkv'),
+      file(5, 'S2/03.mkv'),
+      file(6, 'Other/03.en.srt'),
+      file(7, 'Old/sample.mkv'),
+    ]
+
+    // act
+    const plan = resolve({ files, selected: [0, 3] })
+
+    // assert
+    expect(plan.cards).toStrictEqual([
+      { videoIndex: 0, sidecarIndexes: [1, 2] },
+      { videoIndex: 4, sidecarIndexes: [] },
+      { videoIndex: 3, sidecarIndexes: [] },
+      { videoIndex: 5, sidecarIndexes: [] },
+    ])
+    expect(plan.rows.find((row) => row.index === 6)).toMatchObject({ selectable: false, matchedVideoIndex: null })
+    expect(plan.rows.find((row) => row.index === 7)).toMatchObject({ selectable: false })
   })
 
   it('falls back to the next unused episode from Start episode per season', () => {

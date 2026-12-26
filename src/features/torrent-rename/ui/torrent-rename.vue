@@ -9,7 +9,7 @@ import {
   getDir,
   guessSeason,
   normalizeSelection,
-  preselectVideos,
+  preselectCards,
   type RenameRow,
   type RenameSettings,
   type RenameSummary,
@@ -92,7 +92,7 @@ const loadFiles = async () => {
 
   try {
     const loadedFiles = await api.torrent.files(props.id)
-    const nextSelected = preselectVideos(loadedFiles)
+    const nextSelected = preselectCards(loadedFiles)
     const guessedSeason = guessSeason(loadedFiles, nextSelected)
 
     files.value = loadedFiles
@@ -241,7 +241,7 @@ const apply = async () => {
 
     try {
       files.value = await api.torrent.files(props.id)
-      selected.value = preselectVideos(files.value)
+      selected.value = preselectCards(files.value)
       overrides.value = new Map()
     } catch {
       showToast('Failed to reload torrent files', 'error')

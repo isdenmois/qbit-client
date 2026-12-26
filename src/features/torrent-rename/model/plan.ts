@@ -50,8 +50,14 @@ export interface RenameRow {
   errors: string[]
 }
 
+export interface RenameCard {
+  videoIndex: number
+  sidecarIndexes: number[]
+}
+
 export interface RenamePlan {
   rows: RenameRow[]
+  cards: RenameCard[]
   changes: RenameChange[]
   errors: string[]
   torrentName: string | null
@@ -102,20 +108,33 @@ export const defaultSettings = (torrentName: string): RenameSettings => {
   return {
     series: parsed.series,
     year: parsed.year,
-    includeTitle: false,
-    includeSeason: false,
+    includeTitle: true,
+    includeSeason: true,
     includeYear: false,
     season: String(parsed.season),
     startEpisode: '1',
   }
 }
 
-export const preselectVideos = (files: TorrentFile[]) =>
-  new Set(
+const regularVideos = (files: TorrentFile[]): SidecarVideo[] =>
+  files
+    .filter((file) => classifyFile(file.name) === 'video' && !isExtraOrSample(file.name))
+    .map((file) => ({ index: file.index, path: file.name }))
+
+export const preselectCards = (files: TorrentFile[]) => {
+  const videos = regularVideos(files)
+  const videoIndexes = new Set(videos.map((video) => video.index))
+
+  return new Set(
     files
-      .filter((file) => classifyFile(file.name) === 'video' && !isExtraOrSample(file.name))
+      .filter(
+        (file) =>
+          videoIndexes.has(file.index) ||
+          (classifyFile(file.name) === 'sidecar' && matchSidecar(file.name, videos) !== null),
+      )
       .map((file) => file.index),
   )
+}
 
 export const guessSeason = (files: TorrentFile[], selected: ReadonlySet<number>) => {
   const counts = new Map<number, number>()
@@ -167,10 +186,7 @@ export const matchSidecar = (sidecarPath: string, selectedVideos: SidecarVideo[]
 export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<number>) => {
   const infos = files.map((file) => ({ index: file.index, path: file.name, kind: classifyFile(file.name) }))
   const byIndex = new Map(infos.map((info) => [info.index, info]))
-  const selectedVideos = [...selected]
-    .map((index) => byIndex.get(index))
-    .filter((info): info is (typeof infos)[number] & { kind: 'video' } => info?.kind === 'video')
-    .map(({ index, path }) => ({ index, path }))
+  const videos = regularVideos(files)
 
   const normalized = new Set<number>()
 
@@ -181,10 +197,13 @@ export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<n
       continue
     }
 
-    if (info.kind === 'video') {
+    if (info.kind === 'video' && !isExtraOrSample(info.path)) {
       normalized.add(index)
-    } else if (info.kind === 'sidecar' && matchSidecar(info.path, selectedVideos)) {
-      normalized.add(index)
+    } else if (info.kind === 'sidecar') {
+      const match = matchSidecar(info.path, videos)
+      if (match && selected.has(match.videoIndex)) {
+        normalized.add(index)
+      }
     }
   }
 
@@ -236,6 +255,9 @@ export const resolveRenamePlan = ({
 
   const selectedVideos = ordered.filter((info) => info.kind === 'video' && normalizedSelection.has(info.index))
   const selectedVideoIndexes = new Set(selectedVideos.map((info) => info.index))
+  const regularVideoPaths = ordered
+    .filter((info) => info.kind === 'video' && !isExtraOrSample(info.path))
+    .map(({ index, path }) => ({ index, path }))
 
   const videoResolutions = new Map<number, VideoResolution>()
   const usedBySeason = new Map<number, Set<number>>()
@@ -395,7 +417,6 @@ export const resolveRenamePlan = ({
     return dir ? `${dir}/${fileName}` : fileName
   }
 
-  const selectedVideoPaths = selectedVideos.map(({ index, path }) => ({ index, path }))
   const videoTargets = new Map<number, string | null>()
   const rowByIndex = new Map<number, RenameRow>()
 
@@ -416,7 +437,7 @@ export const resolveRenamePlan = ({
       index: info.index,
       path: info.path,
       kind: 'video',
-      selectable: true,
+      selectable: !isExtraOrSample(info.path),
       selected: isSelected,
       season: resolution.season,
       episode: resolution.episode,
@@ -429,7 +450,7 @@ export const resolveRenamePlan = ({
 
   for (const info of ordered) {
     if (info.kind === 'sidecar') {
-      const match = matchSidecar(info.path, selectedVideoPaths)
+      const match = matchSidecar(info.path, regularVideoPaths)
       const isSelected = normalizedSelection.has(info.index)
       const matchedResolution = match ? videoResolutions.get(match.videoIndex) : undefined
       const matchedTarget = match ? videoTargets.get(match.videoIndex) : undefined
@@ -482,6 +503,29 @@ export const resolveRenamePlan = ({
   }
 
   const rows = ordered.map((info) => rowByIndex.get(info.index) as RenameRow)
+  const cards: RenameCard[] = []
+  const cardByVideoIndex = new Map<number, RenameCard>()
+
+  for (const info of ordered) {
+    if (info.kind === 'video' && !isExtraOrSample(info.path)) {
+      const card = { videoIndex: info.index, sidecarIndexes: [] as number[] }
+      cards.push(card)
+      cardByVideoIndex.set(info.index, card)
+    }
+  }
+
+  for (const info of ordered) {
+    if (info.kind !== 'sidecar') {
+      continue
+    }
+
+    const match = matchSidecar(info.path, regularVideoPaths)
+    const card = match ? cardByVideoIndex.get(match.videoIndex) : undefined
+    if (card) {
+      card.sidecarIndexes.push(info.index)
+    }
+  }
+
   const selectedRows = rows.filter((row) => row.selected)
   const currentPaths = new Map(files.map((file) => [file.name.toLowerCase(), file.index]))
   const targetsByPath = new Map<string, RenameRow[]>()
@@ -547,6 +591,7 @@ export const resolveRenamePlan = ({
 
   return {
     rows,
+    cards,
     changes,
     errors,
     torrentName,
