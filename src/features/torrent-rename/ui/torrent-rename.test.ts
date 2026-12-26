@@ -122,6 +122,26 @@ describe('TorrentRename', () => {
     expect(getByText('The Show/Season 02/eng sub/Comment.txt')).toBeTruthy()
   })
 
+  it('toggles a card when its title line is clicked', async () => {
+    // arrange & act
+    const { getAllByText, getByLabelText } = await renderRename(episodeFiles())
+
+    // assert
+    expect((getByLabelText('Select card for Old/Season 2/01.mkv') as HTMLInputElement).checked).toBe(true)
+
+    // act
+    await fireEvent.click(getAllByText('Old/Season 2/01.mkv')[0])
+
+    // assert
+    expect((getByLabelText('Select card for Old/Season 2/01.mkv') as HTMLInputElement).checked).toBe(false)
+
+    // act
+    await fireEvent.click(getAllByText('Old/Season 2/01.mkv')[0])
+
+    // assert
+    expect((getByLabelText('Select card for Old/Season 2/01.mkv') as HTMLInputElement).checked).toBe(true)
+  })
+
   it('builds the folder path from checked Title, Season, and Year options', async () => {
     // arrange
     const { getByLabelText, getByText, queryByText } = await renderRename(episodeFiles())

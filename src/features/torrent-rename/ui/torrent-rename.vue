@@ -391,13 +391,15 @@ const apply = async () => {
         <section v-for="card in plan.cards" :key="card.videoIndex" class="card">
           <template v-if="rowByIndex.get(card.videoIndex)">
             <div class="card-header">
-              <input
-                type="checkbox"
-                :checked="selected.has(card.videoIndex)"
-                :aria-label="`Select card for ${rowByIndex.get(card.videoIndex)?.path}`"
-                @change="toggleCard(card)"
-              >
-              <span class="card-title">{{ rowByIndex.get(card.videoIndex)?.path }}</span>
+              <label class="card-toggle">
+                <input
+                  type="checkbox"
+                  :checked="selected.has(card.videoIndex)"
+                  :aria-label="`Select card for ${rowByIndex.get(card.videoIndex)?.path}`"
+                  @change="toggleCard(card)"
+                >
+                <span class="card-title">{{ rowByIndex.get(card.videoIndex)?.path }}</span>
+              </label>
               <label class="card-field">
                 <span>Season</span>
                 <input
@@ -503,17 +505,19 @@ const apply = async () => {
 
         <section v-for="folderCard in plan.folderCards" :key="folderCard.dir" class="card folder-card">
           <div class="card-header">
-            <input
-              type="checkbox"
-              :checked="rowByIndex.get(folderCard.fileIndexes[0])?.selected"
-              :disabled="!rowByIndex.get(folderCard.fileIndexes[0])?.selectable"
-              :aria-label="`Select folder card for ${folderCard.dir}`"
-              @change="toggleFolderCard(folderCard)"
-            >
-            <span class="card-title">
-              <Icon :icon="icons.folder" :size="14" />
-              {{ folderCard.dir }}
-            </span>
+            <label class="card-toggle">
+              <input
+                type="checkbox"
+                :checked="rowByIndex.get(folderCard.fileIndexes[0])?.selected"
+                :disabled="!rowByIndex.get(folderCard.fileIndexes[0])?.selectable"
+                :aria-label="`Select folder card for ${folderCard.dir}`"
+                @change="toggleFolderCard(folderCard)"
+              >
+              <span class="card-title">
+                <Icon :icon="icons.folder" :size="14" />
+                {{ folderCard.dir }}
+              </span>
+            </label>
           </div>
 
           <div class="table-wrap">
@@ -728,9 +732,24 @@ const apply = async () => {
   margin-bottom: 0.5rem;
 }
 
+.card-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
 .card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow: hidden;
   font-weight: bold;
-  word-break: break-word;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .card-field {
