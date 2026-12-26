@@ -123,6 +123,7 @@ describe('classifyFile', () => {
     expect(classifyFile('folder/01.MKV')).toBe('video')
     expect(classifyFile('folder/01.en.SRT')).toBe('sidecar')
     expect(classifyFile('folder/01.en.aac')).toBe('sidecar')
+    expect(classifyFile('folder/01.MKA')).toBe('sidecar')
     expect(classifyFile('folder/info.nfo')).toBe('other')
   })
 })

@@ -19,7 +19,7 @@ export const VIDEO_EXTENSIONS = new Set([
 
 export const SUBTITLE_EXTENSIONS = new Set(['ass', 'idx', 'srt', 'ssa', 'sub', 'sup', 'vtt'])
 
-export const AUDIO_SIDECAR_EXTENSIONS = new Set(['aac', 'ac3', 'dts', 'eac3', 'flac', 'm4a', 'mp3', 'opus'])
+export const AUDIO_SIDECAR_EXTENSIONS = new Set(['aac', 'ac3', 'dts', 'eac3', 'flac', 'm4a', 'mka', 'mp3', 'opus'])
 
 export const SIDECAR_EXTENSIONS = new Set([...SUBTITLE_EXTENSIONS, ...AUDIO_SIDECAR_EXTENSIONS])
 
