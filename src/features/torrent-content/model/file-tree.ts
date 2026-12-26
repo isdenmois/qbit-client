@@ -147,6 +147,23 @@ export const buildFileTree = (files: TorrentFile[]): FolderNode => {
   return root
 }
 
+/** Path to descend into on load: follow folders while a folder holds exactly one child and that child is a folder. Stops at files, branches, or a file mixed with a folder. */
+export const singleChildFolderPath = (root: FolderNode): string[] => {
+  const path: string[] = []
+  let node = root
+
+  while (node.children.length === 1) {
+    const [child] = node.children
+    if (!isFolder(child)) {
+      break
+    }
+    path.push(child.name)
+    node = child
+  }
+
+  return path
+}
+
 export const useFileTree = (options: UseFileTreeOptions) => {
   const path = ref<string[]>([])
   const tree = ref<FolderNode>({ name: 'root', priority: Priority.Normal, progress: 0, size: 0, children: [] })
@@ -209,20 +226,13 @@ export const useFileTree = (options: UseFileTreeOptions) => {
     }
   }
 
-  const autoOpenSingleFolder = () => {
-    const [first] = tree.value.children
-    if (tree.value.children.length === 1 && isFolder(first)) {
-      openFolder(first)
-    }
-  }
-
   if (options.files) {
     tree.value = buildFileTree(options.files)
-    autoOpenSingleFolder()
+    path.value = singleChildFolderPath(tree.value)
   } else {
     onMounted(async () => {
       tree.value = buildFileTree(await api.torrent.files(options.id as string))
-      autoOpenSingleFolder()
+      path.value = singleChildFolderPath(tree.value)
     })
   }
 

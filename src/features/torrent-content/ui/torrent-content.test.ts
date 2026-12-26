@@ -272,6 +272,23 @@ describe('TorrentContent', () => {
     expect(api.torrent.resume).not.toHaveBeenCalled()
   })
 
+  it('opens nested single folders down to the files', () => {
+    // arrange: every file lives under Kusuriya No Hitorigoto/Season 02
+    const files: TorrentFile[] = [
+      { index: 0, name: 'Kusuriya No Hitorigoto/Season 02/S02E21.mkv', priority: 1, progress: 1, size: 100 },
+      { index: 1, name: 'Kusuriya No Hitorigoto/Season 02/S02E01.mkv', priority: 1, progress: 1, size: 100 },
+    ]
+
+    // act
+    const { getByText, queryByText } = render(TorrentContent, { props: { files } })
+
+    // assert: both levels opened, files listed instead of the Season 02 folder row
+    expect(getByText('Kusuriya No Hitorigoto/Season 02')).toBeTruthy()
+    expect(getByText('S02E21.mkv')).toBeTruthy()
+    expect(getByText('S02E01.mkv')).toBeTruthy()
+    expect(queryByText('Season 02')).toBeFalsy()
+  })
+
   it('builds the tree from provided files without fetching', () => {
     // arrange
     const files = createFiles()

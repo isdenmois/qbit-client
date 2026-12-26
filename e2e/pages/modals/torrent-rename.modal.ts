@@ -77,8 +77,8 @@ export class TorrentRenameModal {
     await expect(this.page.getByLabel(`${sidecarPath} suffix`, { exact: true })).toHaveValue(value)
   }
 
-  async expectFlatRowDisabled(path: string) {
-    await expect(this.page.getByLabel(`Select ${path}`, { exact: true })).toBeDisabled()
+  async expectFolderCardChecked(dir: string) {
+    await expect(this.page.getByLabel(`Select folder card for ${dir}`, { exact: true })).toBeChecked()
   }
 
   async expectText(text: string) {

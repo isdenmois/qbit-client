@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { Priority, type TorrentFile } from '@/shared/api'
-import { buildFileTree, expandToFiles, type FolderNode, isFolder, updateTreePriorities } from './file-tree'
+import {
+  buildFileTree,
+  expandToFiles,
+  type FolderNode,
+  isFolder,
+  singleChildFolderPath,
+  updateTreePriorities,
+} from './file-tree'
 
 const file = (index: number, name: string, priority: Priority, progress: number, size: number): TorrentFile => ({
   index,
@@ -135,6 +142,70 @@ describe('file-tree', () => {
       // assert: inner uniform → None, outer mixed → Normal
       expect(inner.priority).toBe(Priority.None)
       expect(outer.priority).toBe(Priority.Normal)
+    })
+  })
+
+  describe('singleChildFolderPath', () => {
+    it('descends through a chain of single-child folders to the files', () => {
+      // arrange: every file sits under Kusuriya No Hitorigoto/Season 02
+      const tree = buildFileTree([
+        file(0, 'Kusuriya No Hitorigoto/Season 02/S02E21.mkv', Priority.Normal, 1, 100),
+        file(1, 'Kusuriya No Hitorigoto/Season 02/S02E01.mkv', Priority.Normal, 1, 100),
+        file(2, 'Kusuriya No Hitorigoto/Season 02/S02E02.mkv', Priority.Normal, 1, 100),
+      ])
+
+      // act
+      const path = singleChildFolderPath(tree)
+
+      // assert
+      expect(path).toStrictEqual(['Kusuriya No Hitorigoto', 'Season 02'])
+    })
+
+    it('opens a single folder holding files, then stops', () => {
+      // arrange
+      const tree = buildFileTree([
+        file(0, 'folder/a.txt', Priority.Normal, 1, 100),
+        file(1, 'folder/b.txt', Priority.Normal, 1, 100),
+      ])
+
+      // act & assert
+      expect(singleChildFolderPath(tree)).toStrictEqual(['folder'])
+    })
+
+    it('stops at a folder with several children', () => {
+      // arrange: root branches, so nothing is opened
+      const tree = buildFileTree([
+        file(0, 'one/a.txt', Priority.Normal, 1, 100),
+        file(1, 'two/b.txt', Priority.Normal, 1, 100),
+      ])
+
+      // act & assert
+      expect(singleChildFolderPath(tree)).toStrictEqual([])
+    })
+
+    it('stops before a folder mixed with a file', () => {
+      // arrange: 'a' holds one subfolder and one file, so only 'a' is opened
+      const tree = buildFileTree([
+        file(0, 'a/sub/deep.txt', Priority.Normal, 1, 100),
+        file(1, 'a/top.txt', Priority.Normal, 1, 100),
+      ])
+
+      // act & assert
+      expect(singleChildFolderPath(tree)).toStrictEqual(['a'])
+    })
+
+    it('does not descend into a lone file', () => {
+      // arrange
+      const tree = buildFileTree([file(0, 'a/only.txt', Priority.Normal, 1, 100)])
+
+      // act & assert
+      expect(singleChildFolderPath(tree)).toStrictEqual(['a'])
+    })
+
+    it('stays at the root for a lone file or an empty tree', () => {
+      // arrange & act & assert
+      expect(singleChildFolderPath(buildFileTree([file(0, 'only.txt', Priority.Normal, 1, 100)]))).toStrictEqual([])
+      expect(singleChildFolderPath(buildFileTree([]))).toStrictEqual([])
     })
   })
 

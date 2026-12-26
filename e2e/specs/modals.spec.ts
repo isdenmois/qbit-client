@@ -311,15 +311,16 @@ test('torrent rename: defaults preselect cards and sidecars, subfolder sidecar k
   await modal.expectChecked('Title')
   await modal.expectChecked('Season folder')
   await modal.expectUnchecked('Include year')
-  // Cards and their sidecars are preselected, flat rows stay disabled
+  // Cards, their sidecars, and the folder card for remaining files are preselected
   await modal.expectCardChecked('Old/Season 2/01.mkv')
   await modal.expectCardChecked('Old/Season 2/02.mkv')
   await modal.expectSuffixValue('Old/Season 2/rus/01.ru.srt', '.ru')
-  await modal.expectFlatRowDisabled('Old/Season 2/info.nfo')
-  await modal.expectFlatRowDisabled('Old/Season 2/sample.mkv')
+  await modal.expectFolderCardChecked('Old/Season 2')
   await modal.expectText('The Show/Season 02/S02E01.mkv')
   await modal.expectText('The Show/Season 02/rus/S02E01.ru.srt')
   await modal.expectText('The Show/Season 02/S02E02.mkv')
+  await modal.expectText('The Show/Season 02/info.nfo')
+  await modal.expectText('The Show/Season 02/sample.mkv')
 
   await modal.apply()
   await expect(page.locator('.dialog')).toContainText('paused during the rename and resumed afterward')
@@ -328,7 +329,7 @@ test('torrent rename: defaults preselect cards and sidecars, subfolder sidecar k
   await expect.poll(() => actions.rename.length).toBe(1)
   expect(actions.stop).toHaveLength(1)
   expect(actions.start).toHaveLength(1)
-  expect(actions.renameFile).toHaveLength(3)
+  expect(actions.renameFile).toHaveLength(5)
   expect(actions.renameFile).toContainEqual({
     hash,
     oldPath: 'Old/Season 2/rus/01.ru.srt',
@@ -344,8 +345,18 @@ test('torrent rename: defaults preselect cards and sidecars, subfolder sidecar k
     oldPath: 'Old/Season 2/02.mkv',
     newPath: 'The Show/Season 02/S02E02.mkv',
   })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/info.nfo',
+    newPath: 'The Show/Season 02/info.nfo',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/sample.mkv',
+    newPath: 'The Show/Season 02/sample.mkv',
+  })
   expect(actions.rename[0]).toMatchObject({ hash, name: 'The Show Season 2' })
-  await modal.expectSummary('Renamed 3 files.')
+  await modal.expectSummary('Renamed 5 files.')
   await modal.expectSummary('Torrent renamed to "The Show Season 2".')
 })
 
