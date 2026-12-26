@@ -493,7 +493,7 @@ const apply = async () => {
       </div>
 
       <div v-if="flatRows.length > 0" class="table-wrap">
-        <table class="rename-table">
+        <table class="rename-table flat-table">
           <thead>
             <tr>
               <th aria-label="Select" />
@@ -801,14 +801,15 @@ tr.muted input[type='checkbox'] {
 
   .rename-table tr {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     align-items: center;
     gap: 0.375rem 0.5rem;
     padding: 0.5rem 0.25rem;
+    border-bottom: 1px solid var(--card);
   }
 
-  .rename-table tr:not(.group-row) {
-    border-bottom: 1px solid var(--card);
+  .rename-table.flat-table tr {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
   .rename-table td {
@@ -825,13 +826,13 @@ tr.muted input[type='checkbox'] {
     grid-column: 1 / -1;
   }
 
-  .rename-table tr:not(.group-row) td:nth-child(3)::before {
+  .rename-table.flat-table td:nth-child(3)::before {
     content: 'S';
     margin-right: 0.375rem;
     color: var(--secondary);
   }
 
-  .rename-table tr:not(.group-row) td:nth-child(4)::before {
+  .rename-table.flat-table td:nth-child(4)::before {
     content: 'E';
     margin-right: 0.375rem;
     color: var(--secondary);
