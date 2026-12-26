@@ -743,7 +743,7 @@ const apply = async () => {
 
 .card-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.375rem;
   min-width: 0;
   font-weight: bold;
