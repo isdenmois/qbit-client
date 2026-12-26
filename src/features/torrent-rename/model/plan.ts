@@ -174,9 +174,19 @@ const regularVideos = (files: TorrentFile[]): SidecarVideo[] =>
 const isAtOrBelow = (ancestorDir: string, dir: string) =>
   ancestorDir === '' || dir === ancestorDir || dir.startsWith(`${ancestorDir}/`)
 
+const isRemainingFile = (files: TorrentFile[], path: string) => {
+  const kind = classifyFile(path)
+  if (kind === 'video') {
+    return isExtraOrSample(path)
+  }
+  if (kind === 'sidecar') {
+    return matchSidecar(path, regularVideos(files)) === null
+  }
+  return true
+}
+
 const isFolderCardFile = (files: TorrentFile[], path: string) =>
-  classifyFile(path) === 'other' &&
-  files.some((file) => classifyFile(file.name) === 'sidecar' && isAtOrBelow(getDir(file.name), getDir(path)))
+  isRemainingFile(files, path) && regularVideos(files).some((video) => isAtOrBelow(getDir(video.path), getDir(path)))
 
 export const preselectCards = (files: TorrentFile[]) => {
   const videos = regularVideos(files)
@@ -259,14 +269,13 @@ export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<n
       continue
     }
 
+    const match = info.kind === 'sidecar' ? matchSidecar(info.path, videos) : null
+
     if (info.kind === 'video' && !isExtraOrSample(info.path)) {
       normalized.add(index)
-    } else if (info.kind === 'sidecar') {
-      const match = matchSidecar(info.path, videos)
-      if (match && selected.has(match.videoIndex)) {
-        normalized.add(index)
-      }
-    } else if (info.kind === 'other' && hasSelectedVideo && isFolderCardFile(files, info.path)) {
+    } else if (match && selected.has(match.videoIndex)) {
+      normalized.add(index)
+    } else if (hasSelectedVideo && isFolderCardFile(files, info.path)) {
       normalized.add(index)
     }
   }
@@ -319,7 +328,9 @@ export const resolveRenamePlan = ({
   const ordered = [...infos].sort((a, b) => naturalCompare(a.dir, b.dir) || naturalCompare(a.base, b.base))
   const infoByIndex = new Map(ordered.map((info) => [info.index, info]))
 
-  const selectedVideos = ordered.filter((info) => info.kind === 'video' && normalizedSelection.has(info.index))
+  const selectedVideos = ordered.filter(
+    (info) => info.kind === 'video' && !isExtraOrSample(info.path) && normalizedSelection.has(info.index),
+  )
   const selectedVideoIndexes = new Set(selectedVideos.map((info) => info.index))
   const regularVideoPaths = ordered
     .filter((info) => info.kind === 'video' && !isExtraOrSample(info.path))
@@ -497,11 +508,43 @@ export const resolveRenamePlan = ({
     anchorAvailable && anchorInfo && anchorResolution ? buildTargetDir(anchorInfo.dir, anchorResolution.season) : null
   const hasAnchor = anchorAvailable && anchorTargetDir !== null
 
+  const buildFolderRow = (info: (typeof ordered)[number]): RenameRow => {
+    const offset = anchorInfo ? relativeDirOffset(anchorInfo.dir, info.dir) : null
+    const selectable = hasAnchor && offset !== null
+    const isSelected = selectable && normalizedSelection.has(info.index)
+    let targetPath: string | null = null
+
+    if (isSelected) {
+      const dir = [anchorTargetDir as string, offset as string].filter(Boolean).join('/')
+      targetPath = dir ? `${dir}/${info.base}` : info.base
+    }
+
+    return {
+      index: info.index,
+      path: info.path,
+      kind: info.kind,
+      selectable,
+      selected: isSelected,
+      season: null,
+      episode: null,
+      manual: false,
+      targetPath: isSelected ? targetPath : null,
+      matchedVideoIndex: null,
+      suffix: '',
+      errors: [],
+    }
+  }
+
   const videoTargets = new Map<number, string | null>()
   const rowByIndex = new Map<number, RenameRow>()
 
   for (const info of ordered) {
     if (info.kind !== 'video') {
+      continue
+    }
+
+    if (isExtraOrSample(info.path)) {
+      rowByIndex.set(info.index, buildFolderRow(info))
       continue
     }
 
@@ -532,6 +575,12 @@ export const resolveRenamePlan = ({
   for (const info of ordered) {
     if (info.kind === 'sidecar') {
       const match = matchSidecar(info.path, regularVideoPaths)
+
+      if (!match) {
+        rowByIndex.set(info.index, buildFolderRow(info))
+        continue
+      }
+
       const isSelected = normalizedSelection.has(info.index)
       const matchedResolution = match ? videoResolutions.get(match.videoIndex) : undefined
       const matchedTarget = match ? videoTargets.get(match.videoIndex) : undefined
@@ -573,30 +622,7 @@ export const resolveRenamePlan = ({
     }
 
     if (info.kind === 'other') {
-      const eligible = isFolderCardFile(files, info.path)
-      const isSelected = eligible && hasAnchor && normalizedSelection.has(info.index)
-      let targetPath: string | null = null
-
-      if (isSelected && anchorInfo) {
-        const offset = relativeDirOffset(anchorInfo.dir, info.dir)
-        const dir = offset === null ? info.dir : [anchorTargetDir as string, offset].filter(Boolean).join('/')
-        targetPath = dir ? `${dir}/${info.base}` : info.base
-      }
-
-      rowByIndex.set(info.index, {
-        index: info.index,
-        path: info.path,
-        kind: 'other',
-        selectable: eligible && hasAnchor,
-        selected: isSelected,
-        season: null,
-        episode: null,
-        manual: false,
-        targetPath: isSelected ? targetPath : null,
-        matchedVideoIndex: null,
-        suffix: '',
-        errors: [],
-      })
+      rowByIndex.set(info.index, buildFolderRow(info))
     }
   }
 
@@ -628,7 +654,7 @@ export const resolveRenamePlan = ({
   const folderCardByDir = new Map<string, RenameFolderCard>()
 
   for (const info of ordered) {
-    if (info.kind !== 'other' || !isFolderCardFile(files, info.path)) {
+    if (!isRemainingFile(files, info.path)) {
       continue
     }
 

@@ -83,10 +83,9 @@ describe('TorrentRename', () => {
 
     expect((getByLabelText('Select card for Old/Season 2/01.mkv') as HTMLInputElement).checked).toBe(true)
     expect((getByLabelText('Select card for Old/Season 2/02.mkv') as HTMLInputElement).checked).toBe(true)
-    expect((getByLabelText('Select Old/Season 2/sample.mkv') as HTMLInputElement).checked).toBe(false)
-    expect((getByLabelText('Select Old/Season 2/sample.mkv') as HTMLInputElement).disabled).toBe(true)
     expect((getByLabelText('Select folder card for Old/Season 2') as HTMLInputElement).checked).toBe(true)
     expect(getByText('The Show/Season 02/info.nfo')).toBeTruthy()
+    expect(getByText('The Show/Season 02/sample.mkv')).toBeTruthy()
     expect((getByLabelText('Old/Season 2/01.en.srt suffix') as HTMLInputElement).value).toBe('.en')
     expect((getByLabelText('Old/Season 2/01.en.srt suffix') as HTMLInputElement).disabled).toBe(false)
 
@@ -205,16 +204,16 @@ describe('TorrentRename', () => {
     expect((getByLabelText('Old/Season 2/01.en.srt suffix') as HTMLInputElement).value).toBe('ru')
   })
 
-  it('keeps unmatched sidecars disabled in the flat table without a suffix input', async () => {
+  it('puts unmatched sidecars in a folder card without a suffix input', async () => {
     // arrange & act
-    const { getByLabelText, queryByLabelText } = await renderRename([
+    const { getByLabelText, getByText, queryByLabelText } = await renderRename([
       ...episodeFiles(),
       file(5, 'Old/Season 2/unmatched.en.srt'),
     ])
 
     // assert
-    expect((getByLabelText('Select Old/Season 2/unmatched.en.srt') as HTMLInputElement).disabled).toBe(true)
-    expect((getByLabelText('Select Old/Season 2/unmatched.en.srt') as HTMLInputElement).checked).toBe(false)
+    expect((getByLabelText('Select folder card for Old/Season 2') as HTMLInputElement).checked).toBe(true)
+    expect(getByText('The Show/Season 02/unmatched.en.srt')).toBeTruthy()
     expect(queryByLabelText('Old/Season 2/unmatched.en.srt suffix')).toBeFalsy()
   })
 

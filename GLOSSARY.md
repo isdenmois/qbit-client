@@ -30,4 +30,4 @@ The path of a **Sidecar** relative to its matched video's directory, preserved w
 _Avoid_: Absolute path
 
 **Folder card**:
-A directory containing non-video, non-sidecar files that live under a directory holding **Sidecar** files, treated as a single unit that moves with the video's rebuilt directory.
+A directory containing files that belong to no **Card** (extras, unmatched sidecars, scans, and other non-episode files), treated as a single unit that moves with the video's rebuilt directory, keeping file names unchanged.

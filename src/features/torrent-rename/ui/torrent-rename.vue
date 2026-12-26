@@ -132,16 +132,6 @@ const plan = computed(() =>
 
 const rowByIndex = computed(() => new Map(plan.value.rows.map((row) => [row.index, row])))
 
-const cardIndexes = computed(
-  () =>
-    new Set([
-      ...plan.value.cards.flatMap((card) => [card.videoIndex, ...card.sidecarIndexes]),
-      ...plan.value.folderCards.flatMap((card) => card.fileIndexes),
-    ]),
-)
-
-const flatRows = computed(() => plan.value.rows.filter((row) => !cardIndexes.value.has(row.index)))
-
 const wasPaused = computed(() => (torrent.value ? isPaused(torrent.value) : true))
 
 const selectedCount = computed(() => plan.value.rows.filter((row) => row.selected).length)
@@ -556,42 +546,6 @@ const apply = async () => {
           </div>
         </section>
       </div>
-
-      <div v-if="flatRows.length > 0" class="table-wrap">
-        <table class="rename-table flat-table">
-          <thead>
-            <tr>
-              <th aria-label="Select" />
-              <th>Original file</th>
-              <th>Season</th>
-              <th>Episode</th>
-              <th>New path</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="row in flatRows"
-              :key="row.index"
-              :class="{ selected: row.selected, muted: !row.selectable }"
-              :data-index="row.index"
-            >
-              <td>
-                <input type="checkbox" :checked="row.selected" disabled :aria-label="`Select ${row.path}`">
-              </td>
-              <td class="original">{{ row.path }}</td>
-              <td><span v-if="row.season !== null">{{ row.season }}</span><span v-else>—</span></td>
-              <td><span v-if="row.episode !== null">{{ row.episode }}</span><span v-else>—</span></td>
-              <td class="target">
-                <span v-if="row.targetPath">{{ row.targetPath }}</span>
-                <span v-else>—</span>
-                <div v-if="row.errors.length > 0" class="row-errors" role="alert">
-                  <div v-for="error in row.errors" :key="error">{{ error }}</div>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
     </form>
 
     <template #bottom>
@@ -873,10 +827,6 @@ tr.muted input[type='checkbox'] {
     border-bottom: 1px solid var(--card);
   }
 
-  .rename-table.flat-table tr {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
-
   .rename-table td {
     padding: 0;
     border-bottom: 0;
@@ -889,18 +839,6 @@ tr.muted input[type='checkbox'] {
 
   .rename-table td.target {
     grid-column: 1 / -1;
-  }
-
-  .rename-table.flat-table td:nth-child(3)::before {
-    content: 'S';
-    margin-right: 0.375rem;
-    color: var(--secondary);
-  }
-
-  .rename-table.flat-table td:nth-child(4)::before {
-    content: 'E';
-    margin-right: 0.375rem;
-    color: var(--secondary);
   }
 
   .rename-table tr.selected td:first-child {

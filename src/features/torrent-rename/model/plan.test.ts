@@ -105,10 +105,10 @@ describe('preselectCards', () => {
     const selected = preselectCards(files)
 
     // assert
-    expect([...selected]).toStrictEqual([0, 1, 2, 3, 8, 9, 11, 12])
+    expect([...selected]).toStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
   })
 
-  it('excludes NC folder and creditless opening/ending videos', () => {
+  it('preselects NC folder and creditless opening/ending videos as folder files, not episodes', () => {
     // arrange
     const files = [
       file(0, 'Old/NC/Show - Creditless Ending 01.mkv'),
@@ -122,10 +122,10 @@ describe('preselectCards', () => {
     const selected = preselectCards(files)
 
     // assert
-    expect([...selected]).toStrictEqual([3, 4])
+    expect([...selected]).toStrictEqual([0, 1, 2, 3, 4])
   })
 
-  it('excludes bonus, PV, and OVA videos and preselects folder-card files under sidecars', () => {
+  it('preselects bonus, PV, and OVA videos as folder files', () => {
     // arrange
     const files = [
       file(0, 'Old/01.mkv'),
@@ -140,7 +140,7 @@ describe('preselectCards', () => {
     const selected = preselectCards(files)
 
     // assert
-    expect([...selected]).toStrictEqual([0, 1, 2])
+    expect([...selected]).toStrictEqual([0, 1, 2, 3, 4, 5])
   })
 
   it('drops sidecars when their video is unselected and never keeps sample or extra videos', () => {
@@ -205,7 +205,11 @@ describe('resolveRenamePlan', () => {
       selected: true,
       targetPath: 'Old/Season 1/info.nfo',
     })
-    expect(row('Old/Season 1/sample.mkv')).toMatchObject({ selectable: false, selected: false })
+    expect(row('Old/Season 1/sample.mkv')).toMatchObject({
+      selectable: true,
+      selected: true,
+      targetPath: 'Old/Season 1/sample.mkv',
+    })
     expect(plan.changes).toStrictEqual([
       {
         index: 3,
@@ -382,6 +386,7 @@ describe('resolveRenamePlan', () => {
     const row = (path: string) => plan.rows.find((item) => item.path === path)
 
     expect(plan.folderCards).toStrictEqual([
+      { dir: 'Show', fileIndexes: [5] },
       { dir: 'Show/eng sub', fileIndexes: [4] },
       { dir: 'Show/eng sub/fonts_FuktLogik', fileIndexes: [2] },
       { dir: 'Show/eng sub/fonts_Hauu~', fileIndexes: [3] },
@@ -395,7 +400,11 @@ describe('resolveRenamePlan', () => {
       'My Show/Season 01/eng sub/fonts_Hauu~/arial.ttf',
     )
     expect(row('Show/eng sub/Comment.txt')?.targetPath).toBe('My Show/Season 01/eng sub/Comment.txt')
-    expect(row('Show/info.nfo')).toMatchObject({ selectable: false, selected: false, targetPath: null })
+    expect(row('Show/info.nfo')).toMatchObject({
+      selectable: true,
+      selected: true,
+      targetPath: 'My Show/Season 01/info.nfo',
+    })
     expect(plan.canApply).toBe(true)
   })
 
@@ -418,6 +427,72 @@ describe('resolveRenamePlan', () => {
       selected: false,
       targetPath: null,
     })
+  })
+
+  it('moves scans and menu files with the folder, keeping their names', () => {
+    // arrange
+    const files = [
+      file(0, 'Show [BDRip] [1080p]/[Yousei-raws] Show 01 [BDrip 1920x1080 x264 FLAC].mkv'),
+      file(1, 'Show [BDRip] [1080p]/Scans/Scans (Vol 1)/01.jpg'),
+      file(2, 'Show [BDRip] [1080p]/BD menu/[Yousei-raws] Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv'),
+      file(3, 'Show [BDRip] [1080p]/RUS Subs/[Yousei-raws] Show 01 [BDrip 1920x1080 x264 FLAC].ass'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected, series: 'Show', includeTitle: true, includeSeason: true })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('Show [BDRip] [1080p]/Scans/Scans (Vol 1)/01.jpg')?.targetPath).toBe(
+      'Show/Season 01/Scans/Scans (Vol 1)/01.jpg',
+    )
+    expect(
+      row('Show [BDRip] [1080p]/BD menu/[Yousei-raws] Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv'),
+    ).toMatchObject({
+      episode: null,
+      targetPath: 'Show/Season 01/BD menu/[Yousei-raws] Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv',
+    })
+    expect(plan.folderCards).toStrictEqual([
+      { dir: 'Show [BDRip] [1080p]/BD menu', fileIndexes: [2] },
+      { dir: 'Show [BDRip] [1080p]/Scans/Scans (Vol 1)', fileIndexes: [1] },
+    ])
+    expect(plan.canApply).toBe(true)
+  })
+
+  it('keeps files above the anchor video directory in place in a disabled folder card', () => {
+    // arrange
+    const files = [file(0, 'Show/Season 1/01.mkv'), file(1, 'Show/Season 1/01.en.srt'), file(2, 'Scans/01.jpg')]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected, series: 'My Show', includeTitle: true, includeSeason: true })
+
+    // assert
+    expect(plan.rows.find((item) => item.path === 'Scans/01.jpg')).toMatchObject({
+      selectable: false,
+      selected: false,
+      targetPath: null,
+    })
+    expect(plan.folderCards).toStrictEqual([{ dir: 'Scans', fileIndexes: [2] }])
+  })
+
+  it('puts unmatched sidecars in a folder card with their name unchanged', () => {
+    // arrange
+    const files = [file(0, 'Show/01.mkv'), file(1, 'Show/eng sub/99.en.srt')]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected, series: 'My Show', includeTitle: true, includeSeason: true })
+
+    // assert
+    expect(plan.rows.find((item) => item.path === 'Show/eng sub/99.en.srt')).toMatchObject({
+      selectable: true,
+      selected: true,
+      targetPath: 'My Show/Season 01/eng sub/99.en.srt',
+    })
+    expect(plan.folderCards).toStrictEqual([{ dir: 'Show/eng sub', fileIndexes: [1] }])
   })
 
   it('groups each regular video with its uniquely matched sidecars into cards', () => {
