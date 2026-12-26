@@ -47,6 +47,7 @@ export interface RenameRow {
   manual: boolean
   targetPath: string | null
   matchedVideoIndex: number | null
+  suffix: string
   errors: string[]
 }
 
@@ -72,6 +73,7 @@ export interface ResolveRenamePlanParams {
   settings: RenameSettings
   currentTorrentName: string
   seasonExplicit?: boolean
+  suffixOverrides?: ReadonlyMap<number, string>
 }
 
 export interface SidecarVideo {
@@ -100,6 +102,37 @@ const parseInteger = (value: string | number) => {
 
   const number = Number(trimmed)
   return Number.isSafeInteger(number) ? number : null
+}
+
+export const normalizeSidecarSuffix = (raw: string): string => {
+  const cleaned = raw
+    .trim()
+    .split('')
+    .filter((char) => char !== '/' && char !== '\\' && !(char.charCodeAt(0) <= 0x1f || char.charCodeAt(0) === 0x7f))
+    .join('')
+
+  if (!cleaned) {
+    return ''
+  }
+
+  const body = cleaned.replace(/^\.+/, '')
+  return body ? `.${body}` : ''
+}
+
+export const relativeDirOffset = (videoDir: string, sidecarDir: string): string | null => {
+  if (videoDir === sidecarDir) {
+    return ''
+  }
+
+  if (videoDir === '') {
+    return sidecarDir
+  }
+
+  if (sidecarDir.startsWith(`${videoDir}/`)) {
+    return sidecarDir.slice(videoDir.length + 1)
+  }
+
+  return null
 }
 
 export const defaultSettings = (torrentName: string): RenameSettings => {
@@ -217,12 +250,13 @@ export const resolveRenamePlan = ({
   settings,
   currentTorrentName,
   seasonExplicit = false,
+  suffixOverrides = new Map<number, string>(),
 }: ResolveRenamePlanParams): RenamePlan => {
   const normalizedSelection = normalizeSelection(files, selected)
   const errors: string[] = []
 
   const series = sanitizeSegment(settings.series)
-  if (!series) {
+  if (!series && settings.includeTitle) {
     errors.push('Series is required')
   }
 
@@ -252,6 +286,7 @@ export const resolveRenamePlan = ({
     kind: classifyFile(file.name),
   }))
   const ordered = [...infos].sort((a, b) => naturalCompare(a.dir, b.dir) || naturalCompare(a.base, b.base))
+  const infoByIndex = new Map(ordered.map((info) => [info.index, info]))
 
   const selectedVideos = ordered.filter((info) => info.kind === 'video' && normalizedSelection.has(info.index))
   const selectedVideoIndexes = new Set(selectedVideos.map((info) => info.index))
@@ -444,6 +479,7 @@ export const resolveRenamePlan = ({
       manual: resolution.manual,
       targetPath: target,
       matchedVideoIndex: null,
+      suffix: '',
       errors: [...resolution.errors],
     })
   }
@@ -462,8 +498,13 @@ export const resolveRenamePlan = ({
           rowErrors.push('Matching video has no valid target')
         } else {
           const base = getStem(matchedTarget)
-          const dir = getDir(matchedTarget)
-          const fileName = `${base}${match?.suffix ?? ''}${info.ext}`
+          const suffix = suffixOverrides.has(info.index)
+            ? normalizeSidecarSuffix(suffixOverrides.get(info.index) as string)
+            : (match?.suffix ?? '')
+          const fileName = `${base}${suffix}${info.ext}`
+          const matchedInfo = match ? infoByIndex.get(match.videoIndex) : undefined
+          const offset = matchedInfo ? relativeDirOffset(matchedInfo.dir, info.dir) : null
+          const dir = offset === null ? info.dir : [getDir(matchedTarget), offset].filter(Boolean).join('/')
           targetPath = dir ? `${dir}/${fileName}` : fileName
         }
       }
@@ -479,6 +520,7 @@ export const resolveRenamePlan = ({
         manual: false,
         targetPath: isSelected ? targetPath : null,
         matchedVideoIndex: match?.videoIndex ?? null,
+        suffix: match?.suffix ?? '',
         errors: rowErrors,
       })
 
@@ -497,6 +539,7 @@ export const resolveRenamePlan = ({
         manual: false,
         targetPath: null,
         matchedVideoIndex: null,
+        suffix: '',
         errors: [],
       })
     }
@@ -564,24 +607,26 @@ export const resolveRenamePlan = ({
 
   let torrentName: string | null = null
 
-  if (series && selectedVideos.length > 0) {
-    const seasons = new Set<number>()
-    let unresolved = false
+  if (includeTitle && series && selectedVideos.length > 0) {
+    torrentName = includeYear && /^\d{4}$/.test(year) ? `${series} (${year})` : series
 
-    for (const info of selectedVideos) {
-      const resolution = videoResolutions.get(info.index) as VideoResolution
+    if (includeSeason) {
+      const seasons = new Set<number>()
+      let unresolved = false
 
-      if (resolution.season === null) {
-        unresolved = true
-      } else {
-        seasons.add(resolution.season)
+      for (const info of selectedVideos) {
+        const resolution = videoResolutions.get(info.index) as VideoResolution
+
+        if (resolution.season === null) {
+          unresolved = true
+        } else {
+          seasons.add(resolution.season)
+        }
       }
-    }
 
-    if (!unresolved && seasons.size === 1) {
-      torrentName = `${series} Season ${[...seasons][0]}`
-    } else {
-      torrentName = series
+      if (!unresolved && seasons.size === 1) {
+        torrentName = `${torrentName} Season ${[...seasons][0]}`
+      }
     }
   }
 
