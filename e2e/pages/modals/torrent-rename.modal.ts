@@ -21,20 +21,64 @@ export class TorrentRenameModal {
     await this.page.getByLabel('Title', { exact: true }).check()
   }
 
+  async uncheckTitle() {
+    await this.page.getByLabel('Title', { exact: true }).uncheck()
+  }
+
   async checkSeasonFolder() {
     await this.page.getByLabel('Season folder', { exact: true }).check()
+  }
+
+  async uncheckSeasonFolder() {
+    await this.page.getByLabel('Season folder', { exact: true }).uncheck()
   }
 
   async checkYear() {
     await this.page.getByLabel('Include year', { exact: true }).check()
   }
 
-  async checkFile(path: string) {
-    await this.page.getByLabel(`Select ${path}`, { exact: true }).check()
+  async expectChecked(label: string) {
+    await expect(this.page.getByLabel(label, { exact: true })).toBeChecked()
   }
 
-  async uncheckFile(path: string) {
-    await this.page.getByLabel(`Select ${path}`, { exact: true }).uncheck()
+  async expectUnchecked(label: string) {
+    await expect(this.page.getByLabel(label, { exact: true })).not.toBeChecked()
+  }
+
+  async checkCard(videoPath: string) {
+    await this.page.getByLabel(`Select card for ${videoPath}`, { exact: true }).check()
+  }
+
+  async uncheckCard(videoPath: string) {
+    await this.page.getByLabel(`Select card for ${videoPath}`, { exact: true }).uncheck()
+  }
+
+  async expectCardChecked(videoPath: string) {
+    await expect(this.page.getByLabel(`Select card for ${videoPath}`, { exact: true })).toBeChecked()
+  }
+
+  async expectCardUnchecked(videoPath: string) {
+    await expect(this.page.getByLabel(`Select card for ${videoPath}`, { exact: true })).not.toBeChecked()
+  }
+
+  async setCardSeason(videoPath: string, value: string) {
+    await this.page.getByLabel(`${videoPath} season`, { exact: true }).fill(value)
+  }
+
+  async setCardEpisode(videoPath: string, value: string) {
+    await this.page.getByLabel(`${videoPath} episode`, { exact: true }).fill(value)
+  }
+
+  async setSuffix(sidecarPath: string, value: string) {
+    await this.page.getByLabel(`${sidecarPath} suffix`, { exact: true }).fill(value)
+  }
+
+  async expectSuffixValue(sidecarPath: string, value: string) {
+    await expect(this.page.getByLabel(`${sidecarPath} suffix`, { exact: true })).toHaveValue(value)
+  }
+
+  async expectFlatRowDisabled(path: string) {
+    await expect(this.page.getByLabel(`Select ${path}`, { exact: true })).toBeDisabled()
   }
 
   async expectText(text: string) {

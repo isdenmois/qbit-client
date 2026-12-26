@@ -281,7 +281,7 @@ test('torrent content: enabling a skipped file resumes a paused torrent', async 
   expect(actions.start[0].hashes).toBe(hash)
 })
 
-test('torrent rename: fix episode names, opt in subtitle, rename torrent', async ({ page }) => {
+test('torrent rename: defaults preselect cards and sidecars, subfolder sidecar keeps rus/ offset', async ({ page }) => {
   const modal = new TorrentRenameModal(page)
   const actions = await mockTorrentActions(page)
   const hash = '2222222222222222222222222222222222222222'
@@ -295,7 +295,7 @@ test('torrent rename: fix episode names, opt in subtitle, rename torrent', async
   await mockMaindata(page, seed)
   await mockTorrentFiles(page, hash, [
     { index: 0, name: 'Old/Season 2/01.mkv', priority: 1, progress: 1, size: 1 },
-    { index: 1, name: 'Old/Season 2/01.en.srt', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Old/Season 2/rus/01.ru.srt', priority: 1, progress: 1, size: 1 },
     { index: 2, name: 'Old/Season 2/02.mkv', priority: 1, progress: 1, size: 1 },
     { index: 3, name: 'Old/Season 2/info.nfo', priority: 1, progress: 1, size: 1 },
     { index: 4, name: 'Old/Season 2/sample.mkv', priority: 1, progress: 1, size: 1 },
@@ -307,10 +307,19 @@ test('torrent rename: fix episode names, opt in subtitle, rename torrent', async
   await expect(modal.seriesInput).toHaveValue('The Show')
   await expect(modal.yearInput).toHaveValue('2024')
   await expect(modal.seasonInput).toHaveValue('2')
-  await modal.expectText('Old/Season 2/S02E01.mkv')
-
-  await modal.checkFile('Old/Season 2/01.en.srt')
-  await modal.expectText('Old/Season 2/S02E01.en.srt')
+  // Title and Season default on, Year defaults off
+  await modal.expectChecked('Title')
+  await modal.expectChecked('Season folder')
+  await modal.expectUnchecked('Include year')
+  // Cards and their sidecars are preselected, flat rows stay disabled
+  await modal.expectCardChecked('Old/Season 2/01.mkv')
+  await modal.expectCardChecked('Old/Season 2/02.mkv')
+  await modal.expectSuffixValue('Old/Season 2/rus/01.ru.srt', '.ru')
+  await modal.expectFlatRowDisabled('Old/Season 2/info.nfo')
+  await modal.expectFlatRowDisabled('Old/Season 2/sample.mkv')
+  await modal.expectText('The Show/Season 02/S02E01.mkv')
+  await modal.expectText('The Show/Season 02/rus/S02E01.ru.srt')
+  await modal.expectText('The Show/Season 02/S02E02.mkv')
 
   await modal.apply()
   await expect(page.locator('.dialog')).toContainText('paused during the rename and resumed afterward')
@@ -322,9 +331,53 @@ test('torrent rename: fix episode names, opt in subtitle, rename torrent', async
   expect(actions.renameFile).toHaveLength(3)
   expect(actions.renameFile).toContainEqual({
     hash,
-    oldPath: 'Old/Season 2/01.en.srt',
-    newPath: 'Old/Season 2/S02E01.en.srt',
+    oldPath: 'Old/Season 2/rus/01.ru.srt',
+    newPath: 'The Show/Season 02/rus/S02E01.ru.srt',
   })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/01.mkv',
+    newPath: 'The Show/Season 02/S02E01.mkv',
+  })
+  expect(actions.renameFile).toContainEqual({
+    hash,
+    oldPath: 'Old/Season 2/02.mkv',
+    newPath: 'The Show/Season 02/S02E02.mkv',
+  })
+  expect(actions.rename[0]).toMatchObject({ hash, name: 'The Show Season 2' })
+  await modal.expectSummary('Renamed 3 files.')
+  await modal.expectSummary('Torrent renamed to "The Show Season 2".')
+})
+
+test('torrent rename: Title and Season off renames in place and skips torrent rename', async ({ page }) => {
+  const modal = new TorrentRenameModal(page)
+  const actions = await mockTorrentActions(page)
+  const hash = '2222222222222222222222222222222222222222'
+  const seed = maindataSeed()
+  seed.torrents[hash] = {
+    ...seed.torrents[hash],
+    name: 'the.show.2024.S02.1080p.WEB-DL',
+    state: 'pausedUP',
+  }
+
+  await mockMaindata(page, seed)
+  await mockTorrentFiles(page, hash, [
+    { index: 0, name: 'Old/Season 2/01.mkv', priority: 1, progress: 1, size: 1 },
+    { index: 1, name: 'Old/Season 2/01.en.srt', priority: 1, progress: 1, size: 1 },
+  ])
+
+  await page.goto(routes.torrentRename(hash))
+
+  await modal.expectOpen('the.show.2024.S02.1080p.WEB-DL')
+  await modal.uncheckTitle()
+  await modal.uncheckSeasonFolder()
+  await modal.expectText('Old/Season 2/S02E01.mkv')
+  await modal.expectText('Old/Season 2/S02E01.en.srt')
+
+  await modal.apply()
+  await modal.confirm()
+
+  await expect.poll(() => actions.renameFile.length).toBe(2)
   expect(actions.renameFile).toContainEqual({
     hash,
     oldPath: 'Old/Season 2/01.mkv',
@@ -332,12 +385,11 @@ test('torrent rename: fix episode names, opt in subtitle, rename torrent', async
   })
   expect(actions.renameFile).toContainEqual({
     hash,
-    oldPath: 'Old/Season 2/02.mkv',
-    newPath: 'Old/Season 2/S02E02.mkv',
+    oldPath: 'Old/Season 2/01.en.srt',
+    newPath: 'Old/Season 2/S02E01.en.srt',
   })
-  expect(actions.rename[0]).toMatchObject({ hash, name: 'The Show Season 2' })
-  await modal.expectSummary('Renamed 3 files.')
-  await modal.expectSummary('Torrent renamed to "The Show Season 2".')
+  expect(actions.rename).toHaveLength(0)
+  await modal.expectSummary('Renamed 2 files.')
 })
 
 test('torrent rename: blocks duplicate targets', async ({ page }) => {
@@ -469,7 +521,7 @@ test('torrent rename: guesses season from a folder name', async ({ page }) => {
   await modal.expectOpen('Солдаты 3')
   await expect(modal.seriesInput).toHaveValue('Солдаты')
   await expect(modal.seasonInput).toHaveValue('3')
-  await modal.expectText('Солдаты 3/S03E10.mkv')
+  await modal.expectText('Солдаты/Season 03/S03E10.mkv')
 })
 
 test('torrent category: change category', async ({ page }) => {
