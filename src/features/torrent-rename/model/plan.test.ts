@@ -339,6 +339,30 @@ describe('resolveRenamePlan', () => {
     expect(plan.cards.map((card) => card.videoIndex)).toStrictEqual([2])
   })
 
+  it('does not number BD menu entries as episodes', () => {
+    // arrange
+    const files = [
+      file(0, 'A/BD menu/Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv'),
+      file(1, 'Z/Show 01 [BDrip 1920x1080 x264 FLAC].mkv'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('A/BD menu/Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv')).toMatchObject({
+      selectable: false,
+      selected: false,
+      episode: null,
+      targetPath: null,
+    })
+    expect(row('Z/Show 01 [BDrip 1920x1080 x264 FLAC].mkv')?.episode).toBe(1)
+    expect(plan.cards.map((card) => card.videoIndex)).toStrictEqual([1])
+  })
+
   it('groups other files under sidecar directories into folder cards and moves them with the video', () => {
     // arrange
     const files = [

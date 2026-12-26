@@ -44,6 +44,8 @@ describe('parseEpisodeFromFilename', () => {
     expect(parseEpisodeFromFilename('720p.mkv')).toBeNull()
     expect(parseEpisodeFromFilename('Show.10bit.mkv')).toBeNull()
     expect(parseEpisodeFromFilename('Show.x264.mkv')).toBeNull()
+    expect(parseEpisodeFromFilename('Show [BDrip 1920x1080 x264 FLAC].mkv')).toBeNull()
+    expect(parseEpisodeFromFilename('Show [BDrip x265].mkv')).toBeNull()
   })
 
   it('infers the season from parent folders', () => {
@@ -151,6 +153,9 @@ describe('isExtraOrSample', () => {
     expect(isExtraOrSample('Show/Show OVA.mkv')).toBe(true)
     expect(isExtraOrSample('Show/Show CM.mkv')).toBe(true)
     expect(isExtraOrSample('Show/bonus/Show - 01.mkv')).toBe(true)
+    expect(isExtraOrSample('Show/BD menu/Show (BD menu Vol 1) [BDrip 1920x1080 x264 FLAC].mkv')).toBe(true)
+    expect(isExtraOrSample('Show/Show (BD menu Vol 1).mkv')).toBe(true)
+    expect(isExtraOrSample('Show/menu/Show - 01.mkv')).toBe(true)
     expect(isExtraOrSample('Show/01.mkv')).toBe(false)
     expect(isExtraOrSample('Show/Sample Show/01.mkv')).toBe(false)
   })

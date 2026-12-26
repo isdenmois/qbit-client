@@ -16,7 +16,7 @@ export interface ParsedTorrentName {
 const SXXEYY_PATTERN = /(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?![0-9])/i
 const NXNN_PATTERN = /(?:^|[^0-9])(\d{1,2})x(\d{1,4})(?![0-9])/i
 const EPISODE_PATTERN = /(?:^|[^a-z0-9])(?:episode|ep)[ ._-]*(\d{1,4})(?![0-9])/i
-const MIDDLE_NUMBER_PATTERN = /(?<![0-9])(\d{1,3})(?:\.(\d{1,2}))?(?=[\s._[-])/
+const MIDDLE_NUMBER_PATTERN = /(?<![0-9xX])(\d{1,3})(?:\.(\d{1,2}))?(?=[\s._[-])/
 const LEADING_NUMBER_PATTERN = /^(\d{1,3})(?=$|[.\s_-])/
 const TRAILING_NUMBER_PATTERN = /(?:^|[.\s_-])(\d{1,3})$/
 
