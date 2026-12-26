@@ -6,10 +6,10 @@ import { ConfirmDialog, Icon, icons, Loading, ModalContent, showToast } from '@/
 import {
   defaultSettings,
   executeRenamePlan,
-  getDir,
   guessSeason,
   normalizeSelection,
   preselectCards,
+  type RenameCard,
   type RenameRow,
   type RenameSettings,
   type RenameSummary,
@@ -29,6 +29,7 @@ const loadError = ref('')
 const settings = reactive<RenameSettings>(defaultSettings(''))
 const selected = ref(new Set<number>())
 const overrides = ref(new Map<number, RowOverride>())
+const suffixOverrides = ref(new Map<number, string>())
 const showConfirm = ref(false)
 const applying = ref(false)
 const summary = ref<RenameSummary | null>(null)
@@ -98,6 +99,7 @@ const loadFiles = async () => {
     files.value = loadedFiles
     selected.value = nextSelected
     overrides.value = new Map()
+    suffixOverrides.value = new Map()
     summary.value = null
     inferredSeason.value = guessedSeason
 
@@ -120,24 +122,20 @@ const plan = computed(() =>
     files: files.value,
     selected: selected.value,
     overrides: overrides.value,
+    suffixOverrides: suffixOverrides.value,
     settings: { ...settings },
     currentTorrentName: currentName.value,
     seasonExplicit: seasonExplicit.value,
   }),
 )
 
-const groups = computed(() => {
-  const grouped = new Map<string, RenameRow[]>()
+const rowByIndex = computed(() => new Map(plan.value.rows.map((row) => [row.index, row])))
 
-  for (const row of plan.value.rows) {
-    const dir = getDir(row.path)
-    const rows = grouped.get(dir) ?? []
-    rows.push(row)
-    grouped.set(dir, rows)
-  }
+const cardIndexes = computed(
+  () => new Set(plan.value.cards.flatMap((card) => [card.videoIndex, ...card.sidecarIndexes])),
+)
 
-  return [...grouped.entries()].map(([dir, rows]) => ({ dir, rows }))
-})
+const flatRows = computed(() => plan.value.rows.filter((row) => !cardIndexes.value.has(row.index)))
 
 const wasPaused = computed(() => (torrent.value ? isPaused(torrent.value) : true))
 
@@ -182,20 +180,25 @@ const summaryClass = computed(() => {
   return hasError ? 'error' : 'success'
 })
 
-const toggleFile = (row: RenameRow) => {
-  if (!row.selectable) {
-    return
-  }
-
+const toggleCard = (card: RenameCard) => {
   const next = new Set(selected.value)
+  const checked = next.has(card.videoIndex)
 
-  if (next.has(row.index)) {
-    next.delete(row.index)
-  } else {
-    next.add(row.index)
+  for (const index of [card.videoIndex, ...card.sidecarIndexes]) {
+    if (checked) {
+      next.delete(index)
+    } else {
+      next.add(index)
+    }
   }
 
   selected.value = normalizeSelection(files.value, next)
+}
+
+const editSuffix = (row: RenameRow, event: Event) => {
+  const next = new Map(suffixOverrides.value)
+  next.set(row.index, (event.target as HTMLInputElement).value)
+  suffixOverrides.value = next
 }
 
 const editRow = (row: RenameRow, field: 'season' | 'episode', event: Event) => {
@@ -243,6 +246,7 @@ const apply = async () => {
       files.value = await api.torrent.files(props.id)
       selected.value = preselectCards(files.value)
       overrides.value = new Map()
+      suffixOverrides.value = new Map()
     } catch {
       showToast('Failed to reload torrent files', 'error')
     }
@@ -311,8 +315,8 @@ const apply = async () => {
       </section>
 
       <p class="intro">
-        These files will be renamed to a clean series layout. Set the series, season, and folders below, and check the
-        preview of each new path before you apply.
+        These files will be renamed to a clean series layout. Set the series, season, and folders below, then check each
+        card to rename its video together with its sidecars, and review the preview before you apply.
       </p>
 
       <div class="fields">
@@ -373,7 +377,122 @@ const apply = async () => {
         <li v-for="error in plan.errors" :key="error">{{ error }}</li>
       </ul>
 
-      <div class="table-wrap">
+      <div class="cards">
+        <section v-for="card in plan.cards" :key="card.videoIndex" class="card">
+          <template v-if="rowByIndex.get(card.videoIndex)">
+            <div class="card-header">
+              <input
+                type="checkbox"
+                :checked="selected.has(card.videoIndex)"
+                :aria-label="`Select card for ${rowByIndex.get(card.videoIndex)?.path}`"
+                @change="toggleCard(card)"
+              >
+              <span class="card-title">{{ rowByIndex.get(card.videoIndex)?.path }}</span>
+              <label class="card-field">
+                <span>Season</span>
+                <input
+                  class="number"
+                  type="number"
+                  min="0"
+                  :value="rowByIndex.get(card.videoIndex)?.season ?? ''"
+                  :disabled="!selected.has(card.videoIndex)"
+                  :aria-label="`${rowByIndex.get(card.videoIndex)?.path} season`"
+                  @input="
+                    rowByIndex.get(card.videoIndex) &&
+                      editRow(rowByIndex.get(card.videoIndex) as RenameRow, 'season', $event)
+                  "
+                >
+              </label>
+              <label class="card-field">
+                <span>Episode</span>
+                <input
+                  class="number"
+                  type="number"
+                  min="0"
+                  :value="rowByIndex.get(card.videoIndex)?.episode ?? ''"
+                  :disabled="!selected.has(card.videoIndex)"
+                  :aria-label="`${rowByIndex.get(card.videoIndex)?.path} episode`"
+                  @input="
+                    rowByIndex.get(card.videoIndex) &&
+                      editRow(rowByIndex.get(card.videoIndex) as RenameRow, 'episode', $event)
+                  "
+                >
+              </label>
+            </div>
+
+            <div class="table-wrap">
+              <table class="rename-table">
+                <thead>
+                  <tr>
+                    <th>Original file</th>
+                    <th>Season</th>
+                    <th>Episode</th>
+                    <th>Suffix</th>
+                    <th>New path</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr :class="{ selected: rowByIndex.get(card.videoIndex)?.selected }">
+                    <td class="original">{{ rowByIndex.get(card.videoIndex)?.path }}</td>
+                    <td>{{ rowByIndex.get(card.videoIndex)?.season ?? '—' }}</td>
+                    <td>{{ rowByIndex.get(card.videoIndex)?.episode ?? '—' }}</td>
+                    <td>—</td>
+                    <td class="target">
+                      <span v-if="rowByIndex.get(card.videoIndex)?.targetPath">{{
+                        rowByIndex.get(card.videoIndex)?.targetPath
+                      }}</span>
+                      <span v-else>—</span>
+                      <div
+                        v-if="(rowByIndex.get(card.videoIndex)?.errors.length ?? 0) > 0"
+                        class="row-errors"
+                        role="alert"
+                      >
+                        <div v-for="error in rowByIndex.get(card.videoIndex)?.errors" :key="error">{{ error }}</div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr
+                    v-for="sidecarIndex in card.sidecarIndexes"
+                    :key="sidecarIndex"
+                    :class="{ selected: rowByIndex.get(sidecarIndex)?.selected }"
+                  >
+                    <td class="original">{{ rowByIndex.get(sidecarIndex)?.path }}</td>
+                    <td>{{ rowByIndex.get(sidecarIndex)?.season ?? '—' }}</td>
+                    <td>{{ rowByIndex.get(sidecarIndex)?.episode ?? '—' }}</td>
+                    <td>
+                      <input
+                        class="suffix"
+                        type="text"
+                        :value="suffixOverrides.get(sidecarIndex) ?? rowByIndex.get(sidecarIndex)?.suffix"
+                        :disabled="!selected.has(card.videoIndex)"
+                        :aria-label="`${rowByIndex.get(sidecarIndex)?.path} suffix`"
+                        @input="
+                          rowByIndex.get(sidecarIndex) && editSuffix(rowByIndex.get(sidecarIndex) as RenameRow, $event)
+                        "
+                      >
+                    </td>
+                    <td class="target">
+                      <span v-if="rowByIndex.get(sidecarIndex)?.targetPath">{{
+                        rowByIndex.get(sidecarIndex)?.targetPath
+                      }}</span>
+                      <span v-else>—</span>
+                      <div
+                        v-if="(rowByIndex.get(sidecarIndex)?.errors.length ?? 0) > 0"
+                        class="row-errors"
+                        role="alert"
+                      >
+                        <div v-for="error in rowByIndex.get(sidecarIndex)?.errors" :key="error">{{ error }}</div>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </section>
+      </div>
+
+      <div v-if="flatRows.length > 0" class="table-wrap">
         <table class="rename-table">
           <thead>
             <tr>
@@ -384,69 +503,22 @@ const apply = async () => {
               <th>New path</th>
             </tr>
           </thead>
-
-          <tbody v-for="group in groups" :key="group.dir || '/'">
-            <tr class="group-row">
-              <td colspan="5">
-                <span class="group-dir">
-                  <Icon :icon="icons.folder" :size="14" />
-                  {{ group.dir || '/' }}
-                </span>
-              </td>
-            </tr>
-
+          <tbody>
             <tr
-              v-for="row in group.rows"
+              v-for="row in flatRows"
               :key="row.index"
               :class="{ selected: row.selected, muted: !row.selectable }"
               :data-index="row.index"
             >
               <td>
-                <input
-                  type="checkbox"
-                  :checked="row.selected"
-                  :disabled="!row.selectable"
-                  :aria-label="`Select ${row.path}`"
-                  @change="toggleFile(row)"
-                >
+                <input type="checkbox" :checked="row.selected" disabled :aria-label="`Select ${row.path}`">
               </td>
-
               <td class="original">{{ row.path }}</td>
-
-              <td>
-                <input
-                  v-if="row.kind === 'video'"
-                  class="number"
-                  type="number"
-                  min="0"
-                  :value="row.season ?? ''"
-                  :disabled="!row.selected"
-                  :aria-label="`${row.path} season`"
-                  @input="editRow(row, 'season', $event)"
-                >
-                <span v-else-if="row.kind === 'sidecar' && row.season !== null">{{ row.season }}</span>
-                <span v-else>—</span>
-              </td>
-
-              <td>
-                <input
-                  v-if="row.kind === 'video'"
-                  class="number"
-                  type="number"
-                  min="0"
-                  :value="row.episode ?? ''"
-                  :disabled="!row.selected"
-                  :aria-label="`${row.path} episode`"
-                  @input="editRow(row, 'episode', $event)"
-                >
-                <span v-else-if="row.kind === 'sidecar' && row.episode !== null">{{ row.episode }}</span>
-                <span v-else>—</span>
-              </td>
-
+              <td><span v-if="row.season !== null">{{ row.season }}</span><span v-else>—</span></td>
+              <td><span v-if="row.episode !== null">{{ row.episode }}</span><span v-else>—</span></td>
               <td class="target">
                 <span v-if="row.targetPath">{{ row.targetPath }}</span>
                 <span v-else>—</span>
-
                 <div v-if="row.errors.length > 0" class="row-errors" role="alert">
                   <div v-for="error in row.errors" :key="error">{{ error }}</div>
                 </div>
@@ -618,21 +690,41 @@ const apply = async () => {
   box-shadow: inset 2px 0 0 var(--selected);
 }
 
-.group-row td {
-  padding-top: 0.75rem;
-  color: var(--selected);
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.card {
+  border: 1px solid var(--card);
+  padding: 0.75rem;
+}
+
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.card-title {
+  font-weight: bold;
   word-break: break-word;
 }
 
-.group-dir {
+.card-field {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  font-weight: bold;
+  color: var(--secondary);
+  font-size: 14px;
 }
 
-.group-dir svg {
-  color: var(--secondary);
+.suffix {
+  width: 6rem;
+  padding: 0.25rem 0.5rem;
 }
 
 .original,
@@ -722,11 +814,6 @@ tr.muted input[type='checkbox'] {
   .rename-table td {
     padding: 0;
     border-bottom: 0;
-  }
-
-  .rename-table .group-row {
-    display: block;
-    padding: 0.75rem 0.25rem 0.25rem;
   }
 
   .rename-table .original,
