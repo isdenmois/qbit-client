@@ -32,13 +32,14 @@ const EXTRA_FOLDERS = new Set([
   'extras',
   'featurettes',
   'interviews',
+  'nc',
   'sample',
   'samples',
   'shorts',
   'trailers',
 ])
 
-const EXTRA_TOKENS = new Set(['sample', 'trailer'])
+const EXTRA_TOKENS = new Set(['creditless', 'sample', 'trailer'])
 
 export const classifyFile = (path: string): FileKind => {
   const extension = getExtension(path).slice(1).toLowerCase()

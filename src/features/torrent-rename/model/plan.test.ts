@@ -108,6 +108,23 @@ describe('preselectCards', () => {
     expect([...selected]).toStrictEqual([0, 1, 2, 8, 9, 11, 12])
   })
 
+  it('excludes NC folder and creditless opening/ending videos', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/NC/Show - Creditless Ending 01.mkv'),
+      file(1, 'Old/NC/Show - Creditless Opening 01.mkv'),
+      file(2, 'Old/Show - Creditless Ending 02.mkv'),
+      file(3, 'Old/01.mkv'),
+      file(4, 'Old/01.en.srt'),
+    ]
+
+    // act
+    const selected = preselectCards(files)
+
+    // assert
+    expect([...selected]).toStrictEqual([3, 4])
+  })
+
   it('drops sidecars when their video is unselected and never keeps sample or extra videos', () => {
     // arrange
     const files = [
@@ -192,6 +209,32 @@ describe('resolveRenamePlan', () => {
     expect(plan.torrentName).toBeNull()
     expect(plan.torrentNameChanged).toBe(false)
     expect(plan.canApply).toBe(true)
+  })
+
+  it('does not number creditless openings/endings as episodes', () => {
+    // arrange
+    const files = [
+      file(0, 'A/NC/Creditless Ending 01 [DVDRip].mkv'),
+      file(1, 'Z/Show - 01 [DVDRip].mkv'),
+      file(2, 'Z/Show - 02 [DVDRip].mkv'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('A/NC/Creditless Ending 01 [DVDRip].mkv')).toMatchObject({
+      selectable: false,
+      selected: false,
+      episode: null,
+      targetPath: null,
+    })
+    expect(row('Z/Show - 01 [DVDRip].mkv')?.episode).toBe(1)
+    expect(row('Z/Show - 02 [DVDRip].mkv')?.episode).toBe(2)
+    expect(plan.cards.map((card) => card.videoIndex)).toStrictEqual([1, 2])
   })
 
   it('groups each regular video with its uniquely matched sidecars into cards', () => {
