@@ -735,7 +735,7 @@ const apply = async () => {
 .card-toggle {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
   min-width: 0;
   cursor: pointer;
@@ -746,10 +746,8 @@ const apply = async () => {
   align-items: center;
   gap: 0.375rem;
   min-width: 0;
-  overflow: hidden;
   font-weight: bold;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .card-field {
