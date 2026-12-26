@@ -10,6 +10,7 @@ import {
   normalizeSelection,
   preselectCards,
   type RenameCard,
+  type RenameFolderCard,
   type RenameRow,
   type RenameSettings,
   type RenameSummary,
@@ -132,7 +133,11 @@ const plan = computed(() =>
 const rowByIndex = computed(() => new Map(plan.value.rows.map((row) => [row.index, row])))
 
 const cardIndexes = computed(
-  () => new Set(plan.value.cards.flatMap((card) => [card.videoIndex, ...card.sidecarIndexes])),
+  () =>
+    new Set([
+      ...plan.value.cards.flatMap((card) => [card.videoIndex, ...card.sidecarIndexes]),
+      ...plan.value.folderCards.flatMap((card) => card.fileIndexes),
+    ]),
 )
 
 const flatRows = computed(() => plan.value.rows.filter((row) => !cardIndexes.value.has(row.index)))
@@ -185,6 +190,21 @@ const toggleCard = (card: RenameCard) => {
   const checked = next.has(card.videoIndex)
 
   for (const index of [card.videoIndex, ...card.sidecarIndexes]) {
+    if (checked) {
+      next.delete(index)
+    } else {
+      next.add(index)
+    }
+  }
+
+  selected.value = normalizeSelection(files.value, next)
+}
+
+const toggleFolderCard = (card: RenameFolderCard) => {
+  const next = new Set(selected.value)
+  const checked = card.fileIndexes.some((index) => next.has(index))
+
+  for (const index of card.fileIndexes) {
     if (checked) {
       next.delete(index)
     } else {
@@ -489,6 +509,51 @@ const apply = async () => {
               </table>
             </div>
           </template>
+        </section>
+
+        <section v-for="folderCard in plan.folderCards" :key="folderCard.dir" class="card folder-card">
+          <div class="card-header">
+            <input
+              type="checkbox"
+              :checked="rowByIndex.get(folderCard.fileIndexes[0])?.selected"
+              :disabled="!rowByIndex.get(folderCard.fileIndexes[0])?.selectable"
+              :aria-label="`Select folder card for ${folderCard.dir}`"
+              @change="toggleFolderCard(folderCard)"
+            >
+            <span class="card-title">
+              <Icon :icon="icons.folder" :size="14" />
+              {{ folderCard.dir }}
+            </span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="rename-table">
+              <thead>
+                <tr>
+                  <th>Original file</th>
+                  <th>New path</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="fileIndex in folderCard.fileIndexes"
+                  :key="fileIndex"
+                  :class="{ selected: rowByIndex.get(fileIndex)?.selected }"
+                >
+                  <td class="original">{{ rowByIndex.get(fileIndex)?.path }}</td>
+                  <td class="target">
+                    <span v-if="rowByIndex.get(fileIndex)?.targetPath">{{
+                      rowByIndex.get(fileIndex)?.targetPath
+                    }}</span>
+                    <span v-else>—</span>
+                    <div v-if="(rowByIndex.get(fileIndex)?.errors.length ?? 0) > 0" class="row-errors" role="alert">
+                      <div v-for="error in rowByIndex.get(fileIndex)?.errors" :key="error">{{ error }}</div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
 

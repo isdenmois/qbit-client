@@ -56,9 +56,15 @@ export interface RenameCard {
   sidecarIndexes: number[]
 }
 
+export interface RenameFolderCard {
+  dir: string
+  fileIndexes: number[]
+}
+
 export interface RenamePlan {
   rows: RenameRow[]
   cards: RenameCard[]
+  folderCards: RenameFolderCard[]
   changes: RenameChange[]
   errors: string[]
   torrentName: string | null
@@ -165,6 +171,13 @@ const regularVideos = (files: TorrentFile[]): SidecarVideo[] =>
     .filter((file) => classifyFile(file.name) === 'video' && !isExtraOrSample(file.name))
     .map((file) => ({ index: file.index, path: file.name }))
 
+const isAtOrBelow = (ancestorDir: string, dir: string) =>
+  ancestorDir === '' || dir === ancestorDir || dir.startsWith(`${ancestorDir}/`)
+
+const isFolderCardFile = (files: TorrentFile[], path: string) =>
+  classifyFile(path) === 'other' &&
+  files.some((file) => classifyFile(file.name) === 'sidecar' && isAtOrBelow(getDir(file.name), getDir(path)))
+
 export const preselectCards = (files: TorrentFile[]) => {
   const videos = regularVideos(files)
   const videoIndexes = new Set(videos.map((video) => video.index))
@@ -174,7 +187,8 @@ export const preselectCards = (files: TorrentFile[]) => {
       .filter(
         (file) =>
           videoIndexes.has(file.index) ||
-          (classifyFile(file.name) === 'sidecar' && matchSidecar(file.name, videos) !== null),
+          (classifyFile(file.name) === 'sidecar' && matchSidecar(file.name, videos) !== null) ||
+          isFolderCardFile(files, file.name),
       )
       .map((file) => file.index),
   )
@@ -232,6 +246,10 @@ export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<n
   const byIndex = new Map(infos.map((info) => [info.index, info]))
   const videos = regularVideos(files)
 
+  const hasSelectedVideo = [...selected].some((index) => {
+    const info = byIndex.get(index)
+    return info?.kind === 'video' && !isExtraOrSample(info.path)
+  })
   const normalized = new Set<number>()
 
   for (const index of selected) {
@@ -248,6 +266,8 @@ export const normalizeSelection = (files: TorrentFile[], selected: ReadonlySet<n
       if (match && selected.has(match.videoIndex)) {
         normalized.add(index)
       }
+    } else if (info.kind === 'other' && hasSelectedVideo && isFolderCardFile(files, info.path)) {
+      normalized.add(index)
     }
   }
 
@@ -468,6 +488,15 @@ export const resolveRenamePlan = ({
     return dir ? `${dir}/${fileName}` : fileName
   }
 
+  const anchorInfo = selectedVideos[0]
+  const anchorResolution = anchorInfo ? videoResolutions.get(anchorInfo.index) : undefined
+  const anchorAvailable =
+    Boolean(anchorInfo && anchorResolution && anchorResolution.season !== null) &&
+    selectedVideos.every((info) => videoResolutions.get(info.index)?.season === anchorResolution?.season)
+  const anchorTargetDir =
+    anchorAvailable && anchorInfo && anchorResolution ? buildTargetDir(anchorInfo.dir, anchorResolution.season) : null
+  const hasAnchor = anchorAvailable && anchorTargetDir !== null
+
   const videoTargets = new Map<number, string | null>()
   const rowByIndex = new Map<number, RenameRow>()
 
@@ -544,16 +573,26 @@ export const resolveRenamePlan = ({
     }
 
     if (info.kind === 'other') {
+      const eligible = isFolderCardFile(files, info.path)
+      const isSelected = eligible && hasAnchor && normalizedSelection.has(info.index)
+      let targetPath: string | null = null
+
+      if (isSelected && anchorInfo) {
+        const offset = relativeDirOffset(anchorInfo.dir, info.dir)
+        const dir = offset === null ? info.dir : [anchorTargetDir as string, offset].filter(Boolean).join('/')
+        targetPath = dir ? `${dir}/${info.base}` : info.base
+      }
+
       rowByIndex.set(info.index, {
         index: info.index,
         path: info.path,
         kind: 'other',
-        selectable: false,
-        selected: false,
+        selectable: eligible && hasAnchor,
+        selected: isSelected,
         season: null,
         episode: null,
         manual: false,
-        targetPath: null,
+        targetPath: isSelected ? targetPath : null,
         matchedVideoIndex: null,
         suffix: '',
         errors: [],
@@ -583,6 +622,23 @@ export const resolveRenamePlan = ({
     if (card) {
       card.sidecarIndexes.push(info.index)
     }
+  }
+
+  const folderCards: RenameFolderCard[] = []
+  const folderCardByDir = new Map<string, RenameFolderCard>()
+
+  for (const info of ordered) {
+    if (info.kind !== 'other' || !isFolderCardFile(files, info.path)) {
+      continue
+    }
+
+    let folderCard = folderCardByDir.get(info.dir)
+    if (!folderCard) {
+      folderCard = { dir: info.dir, fileIndexes: [] }
+      folderCardByDir.set(info.dir, folderCard)
+      folderCards.push(folderCard)
+    }
+    folderCard.fileIndexes.push(info.index)
   }
 
   const selectedRows = rows.filter((row) => row.selected)
@@ -653,6 +709,7 @@ export const resolveRenamePlan = ({
   return {
     rows,
     cards,
+    folderCards,
     changes,
     errors,
     torrentName,

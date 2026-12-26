@@ -85,7 +85,8 @@ describe('TorrentRename', () => {
     expect((getByLabelText('Select card for Old/Season 2/02.mkv') as HTMLInputElement).checked).toBe(true)
     expect((getByLabelText('Select Old/Season 2/sample.mkv') as HTMLInputElement).checked).toBe(false)
     expect((getByLabelText('Select Old/Season 2/sample.mkv') as HTMLInputElement).disabled).toBe(true)
-    expect((getByLabelText('Select Old/Season 2/info.nfo') as HTMLInputElement).disabled).toBe(true)
+    expect((getByLabelText('Select folder card for Old/Season 2') as HTMLInputElement).checked).toBe(true)
+    expect(getByText('The Show/Season 02/info.nfo')).toBeTruthy()
     expect((getByLabelText('Old/Season 2/01.en.srt suffix') as HTMLInputElement).value).toBe('.en')
     expect((getByLabelText('Old/Season 2/01.en.srt suffix') as HTMLInputElement).disabled).toBe(false)
 
@@ -93,6 +94,33 @@ describe('TorrentRename', () => {
     expect(getByText('The Show/Season 02/S02E02.mkv')).toBeTruthy()
     expect(getByText('The Show/Season 02/S02E01.en.srt')).toBeTruthy()
     expect((getByText('Apply') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('shows files under subtitle folders in dedicated folder cards and moves them with the video', async () => {
+    // arrange & act
+    const { getByLabelText, getByText } = await renderRename([
+      file(0, 'Old/01.mkv'),
+      file(1, 'Old/eng sub/01.en.srt'),
+      file(2, 'Old/eng sub/fonts_FuktLogik/arial.ttf'),
+      file(3, 'Old/eng sub/Comment.txt'),
+    ])
+
+    // assert
+    expect((getByLabelText('Select folder card for Old/eng sub/fonts_FuktLogik') as HTMLInputElement).checked).toBe(
+      true,
+    )
+    expect((getByLabelText('Select folder card for Old/eng sub') as HTMLInputElement).checked).toBe(true)
+    expect(getByText('The Show/Season 02/eng sub/fonts_FuktLogik/arial.ttf')).toBeTruthy()
+    expect(getByText('The Show/Season 02/eng sub/Comment.txt')).toBeTruthy()
+
+    // act
+    await fireEvent.click(getByLabelText('Select folder card for Old/eng sub/fonts_FuktLogik'))
+
+    // assert
+    expect((getByLabelText('Select folder card for Old/eng sub/fonts_FuktLogik') as HTMLInputElement).checked).toBe(
+      false,
+    )
+    expect(getByText('The Show/Season 02/eng sub/Comment.txt')).toBeTruthy()
   })
 
   it('builds the folder path from checked Title, Season, and Year options', async () => {

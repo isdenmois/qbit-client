@@ -105,7 +105,7 @@ describe('preselectCards', () => {
     const selected = preselectCards(files)
 
     // assert
-    expect([...selected]).toStrictEqual([0, 1, 2, 8, 9, 11, 12])
+    expect([...selected]).toStrictEqual([0, 1, 2, 3, 8, 9, 11, 12])
   })
 
   it('excludes NC folder and creditless opening/ending videos', () => {
@@ -123,6 +123,24 @@ describe('preselectCards', () => {
 
     // assert
     expect([...selected]).toStrictEqual([3, 4])
+  })
+
+  it('excludes bonus, PV, and OVA videos and preselects folder-card files under sidecars', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/01.mkv'),
+      file(1, 'Old/01.en.srt'),
+      file(2, 'Old/fonts/arial.ttf'),
+      file(3, 'Old/bonus/Show - Kai PV.mkv'),
+      file(4, 'Old/Show OVA.mkv'),
+      file(5, 'Old/Show CM.mkv'),
+    ]
+
+    // act
+    const selected = preselectCards(files)
+
+    // assert
+    expect([...selected]).toStrictEqual([0, 1, 2])
   })
 
   it('drops sidecars when their video is unselected and never keeps sample or extra videos', () => {
@@ -182,7 +200,11 @@ describe('resolveRenamePlan', () => {
       episode: 1,
       targetPath: 'Old/Season 1/S01E01.en.srt',
     })
-    expect(row('Old/Season 1/info.nfo')).toMatchObject({ selectable: false, targetPath: null })
+    expect(row('Old/Season 1/info.nfo')).toMatchObject({
+      selectable: true,
+      selected: true,
+      targetPath: 'Old/Season 1/info.nfo',
+    })
     expect(row('Old/Season 1/sample.mkv')).toMatchObject({ selectable: false, selected: false })
     expect(plan.changes).toStrictEqual([
       {
@@ -284,6 +306,94 @@ describe('resolveRenamePlan', () => {
       'Nana/Season 01/RUS Subs/S01E01.ass',
     )
     expect(plan.canApply).toBe(true)
+  })
+
+  it('does not number bonus, PV, or OVA videos as episodes', () => {
+    // arrange
+    const files = [
+      file(0, 'A/bonus/Show - Kai PV [DVDRip].mkv'),
+      file(1, 'A/Show OVA [DVDRip].mkv'),
+      file(2, 'Z/Show - 01 [DVDRip].mkv'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(row('A/bonus/Show - Kai PV [DVDRip].mkv')).toMatchObject({
+      selectable: false,
+      selected: false,
+      episode: null,
+      targetPath: null,
+    })
+    expect(row('A/Show OVA [DVDRip].mkv')).toMatchObject({
+      selectable: false,
+      selected: false,
+      episode: null,
+      targetPath: null,
+    })
+    expect(row('Z/Show - 01 [DVDRip].mkv')?.episode).toBe(1)
+    expect(plan.cards.map((card) => card.videoIndex)).toStrictEqual([2])
+  })
+
+  it('groups other files under sidecar directories into folder cards and moves them with the video', () => {
+    // arrange
+    const files = [
+      file(0, 'Show/01.mkv'),
+      file(1, 'Show/eng sub/01.en.srt'),
+      file(2, 'Show/eng sub/fonts_FuktLogik/arial.ttf'),
+      file(3, 'Show/eng sub/fonts_Hauu~/arial.ttf'),
+      file(4, 'Show/eng sub/Comment.txt'),
+      file(5, 'Show/info.nfo'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected, series: 'My Show', includeTitle: true, includeSeason: true })
+
+    // assert
+    const row = (path: string) => plan.rows.find((item) => item.path === path)
+
+    expect(plan.folderCards).toStrictEqual([
+      { dir: 'Show/eng sub', fileIndexes: [4] },
+      { dir: 'Show/eng sub/fonts_FuktLogik', fileIndexes: [2] },
+      { dir: 'Show/eng sub/fonts_Hauu~', fileIndexes: [3] },
+    ])
+    expect(row('Show/eng sub/fonts_FuktLogik/arial.ttf')).toMatchObject({
+      selectable: true,
+      selected: true,
+      targetPath: 'My Show/Season 01/eng sub/fonts_FuktLogik/arial.ttf',
+    })
+    expect(row('Show/eng sub/fonts_Hauu~/arial.ttf')?.targetPath).toBe(
+      'My Show/Season 01/eng sub/fonts_Hauu~/arial.ttf',
+    )
+    expect(row('Show/eng sub/Comment.txt')?.targetPath).toBe('My Show/Season 01/eng sub/Comment.txt')
+    expect(row('Show/info.nfo')).toMatchObject({ selectable: false, selected: false, targetPath: null })
+    expect(plan.canApply).toBe(true)
+  })
+
+  it('disables folder cards when selected videos span seasons', () => {
+    // arrange
+    const files = [
+      file(0, 'Old/Season 1/01.mkv'),
+      file(1, 'Old/Season 1/01.en.srt'),
+      file(2, 'Old/Season 1/fonts/arial.ttf'),
+      file(3, 'Old/Season 2/02.mkv'),
+    ]
+    const selected = preselectCards(files)
+
+    // act
+    const plan = resolve({ files, selected, series: 'My Show', includeTitle: true, includeSeason: true })
+
+    // assert
+    expect(plan.rows.find((item) => item.path === 'Old/Season 1/fonts/arial.ttf')).toMatchObject({
+      selectable: false,
+      selected: false,
+      targetPath: null,
+    })
   })
 
   it('groups each regular video with its uniquely matched sidecars into cards', () => {

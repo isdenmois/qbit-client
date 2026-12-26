@@ -28,3 +28,6 @@ Renaming a file within its existing directory, changing only its name and not it
 **Relative offset**:
 The path of a **Sidecar** relative to its matched video's directory, preserved when the video is moved to a new directory.
 _Avoid_: Absolute path
+
+**Folder card**:
+A directory containing non-video, non-sidecar files that live under a directory holding **Sidecar** files, treated as a single unit that moves with the video's rebuilt directory.

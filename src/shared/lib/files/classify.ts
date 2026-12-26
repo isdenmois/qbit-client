@@ -27,6 +27,7 @@ export type FileKind = 'video' | 'sidecar' | 'other'
 
 const EXTRA_FOLDERS = new Set([
   'behind the scenes',
+  'bonus',
   'clips',
   'deleted scenes',
   'extras',
@@ -39,7 +40,7 @@ const EXTRA_FOLDERS = new Set([
   'trailers',
 ])
 
-const EXTRA_TOKENS = new Set(['creditless', 'sample', 'trailer'])
+const EXTRA_TOKENS = new Set(['cm', 'creditless', 'ova', 'pv', 'sample', 'trailer'])
 
 export const classifyFile = (path: string): FileKind => {
   const extension = getExtension(path).slice(1).toLowerCase()
